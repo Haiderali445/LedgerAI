@@ -111,7 +111,7 @@ sequenceDiagram
     Controller-->>Client: Return ApiResponseDto<T> JSON (200 OK / 400 Bad Request)
 ```
 
-`TenantResolutionMiddleware` prefers `X-Tenant-Id`, then checks `tenant_id` and `TenantId` claims. `TenantContext` is scoped per request; `TenantRlsInterceptor` uses its tenant ID to set `app.current_tenant` on an opened database connection. The project currently does not register authentication middleware or provide login/auth endpoints, so those claims and a runtime current-user identity are not presently populated by the API. Do not treat a client-supplied tenant header as proof of tenant membership in a production authentication design.
+`TenantResolutionMiddleware` prefers `X-Tenant-Id`, then checks `tenant_id` and `TenantId` claims, and validates that the resolved tenant exists and is active (`IsActive`) in `tenants` (returning `401 Unauthorized` if invalid or inactive). Public paths (`/health`, `/api/metadata`, `/api/webhooks`) bypass tenant validation. `TenantContext` is scoped per request; `TenantRlsInterceptor` uses its tenant ID to set `app.current_tenant` on opened connections and before `SaveChanges` / `SaveChangesAsync`. The project currently does not register authentication middleware or provide login/auth endpoints, so those claims and a runtime current-user identity are not presently populated by the API. Do not treat a client-supplied tenant header as proof of tenant membership in a production authentication design.
 
 ---
 
@@ -268,8 +268,8 @@ Internal EF Core entity models (`src/Modules/*/Entities`) are strictly decoupled
 * **Controllers & Hubs** only accept and return strongly typed DTOs (`src/Data/Dtos/*`).
 * **Entities** are never serialized directly into HTTP responses, preventing accidental leakage of internal keys, password hashes, or sensitive financial state.
 
-### PostgreSQL Row-Level Security Connection Interceptor
-The `TenantRlsInterceptor` hooks into EF Core's connection lifecycle:
+### PostgreSQL Row-Level Security Connection & SaveChanges Interceptor
+`TenantRlsInterceptor` implements both `DbConnectionInterceptor` and `ISaveChangesInterceptor` so `app.current_tenant` is set on connection open and re-applied on already-open pooled connections before `SaveChanges` / `SaveChangesAsync`:
 ```csharp
 public override async Task ConnectionOpenedAsync(
     DbConnection connection,
@@ -279,13 +279,7 @@ public override async Task ConnectionOpenedAsync(
     var tenantId = _tenantProvider.GetCurrentTenantId();
     if (tenantId.HasValue && tenantId.Value != Guid.Empty)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT set_config('app.current_tenant', @tenantId, false)";
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = "@tenantId";
-        parameter.Value = tenantId.Value.ToString();
-        command.Parameters.Add(parameter);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await SetTenantContextAsync(connection, tenantId.Value, cancellationToken);
     }
     await base.ConnectionOpenedAsync(connection, eventData, cancellationToken);
 }
@@ -338,31 +332,60 @@ flowchart LR
 * **Outbound:** `WhatsAppClient` handles outbound template notifications and interactive order confirmation messages.
 
 ### Transactional Outbox Background Worker
-`OutboxDispatcherWorker` runs as an ASP.NET Core `BackgroundService`:
-1. Periodically polls the `outbox_events` table for unprocessed events (`WHERE processed_at IS NULL AND available_at <= now()`).
-2. Dispatches notifications (SignalR alerts, WhatsApp confirmation messages).
-3. Marks events as processed or applies exponential backoff on transient failure.
+`OutboxDispatcherWorker` runs as an ASP.NET Core `BackgroundService` using `IServiceScopeFactory` to resolve scoped `LedgerDbContext` and `TenantContext` instances:
+1. Periodically polls `outbox_events` every 10 seconds for unprocessed events (`ProcessedAt == null && AvailableAt <= UtcNow && (LockedAt == null || LockedAt < UtcNow - 2m)`).
+2. Sets `TenantContext` per event, acquires an optimistic `LockedAt` lease, and increments `AttemptCount`.
+3. Dispatches the event and marks `ProcessedAt`, or records `LastError` and schedules a 1-minute retry delay on failure.
 4. Ensures database transactions commit reliably without distributed 2-phase commit overhead.
 
 ---
 
 ## 8. API Endpoints, Webhooks & SignalR Hubs
 
-### Summary of REST Endpoints
+### Standard Headers & Response Envelope
 
-| Area | HTTP Method | Endpoint | Description |
-| :--- | :---: | :--- | :--- |
-| **System** | `GET` | `/api/metadata` | Health, version, environment, and database engine status. |
-| **System** | `GET` | `/health` | ASP.NET Core health check endpoint. |
-| **Catalog** | `GET` | `/api/catalog/products` | Retrieve active products with pricing and UOM details. |
-| **Inventory**| `GET` | `/api/inventory/warehouses` | List active godowns/warehouses. |
-| **Accounts** | `GET` | `/api/accounts` | Query party registers, current balances, and risk tiers. |
-| **Orders** | `GET` | `/api/orders` | Retrieve wholesale sales orders and approval states. |
-| **Invoicing**| `GET` | `/api/invoices` | List dual-series purchase (`00`) and sale (`01`) invoices. |
-| **AI Chat** | `POST` | `/api/aichat/message` | Ingest informal natural language text for intent extraction. |
-| **Webhooks** | `GET` | `/api/webhooks/whatsapp` | Meta Cloud API webhook subscription challenge verification. |
-| **Webhooks** | `POST` | `/api/webhooks/whatsapp` | Inbound WhatsApp messages, voice notes, and delivery receipts. |
-| **SignalR** | `WSS` | `/hubs/ledger` | Live WebSocket hub for ERP stock changes and AI decision logs. |
+* **Required Tenant Header (all tenant-scoped endpoints):** `X-Tenant-Id: <uuid>` (resolved by `TenantResolutionMiddleware` and validated against active `tenants`; invalid/inactive tenants return `401 Unauthorized` with `ApiResponseDto<object>`).
+* **Optional Tracing Header (all endpoints):** `X-Correlation-ID: <string>` (echoed in response headers and Serilog context; defaults to `HttpContext.TraceIdentifier`).
+* **Public Endpoints (no `X-Tenant-Id` required):** `/health`, `/api/metadata`, `/api/webhooks/whatsapp`, and Development-only `/openapi/v1.json`, `/scalar/v1`.
+* **Standard Response Envelope (`ApiResponseDto<T>`):**
+  ```json
+  {
+    "success": true,
+    "message": null,
+    "data": { },
+    "errors": null,
+    "timestamp": "2026-11-28T14:00:00Z"
+  }
+  ```
+
+### Complete REST, Webhook, Hub & Docs Endpoints
+
+| Area | Method | Endpoint | Headers | Route / Query Params | Request Body | Response & Status Codes |
+| :--- | :---: | :--- | :--- | :--- | :--- | :--- |
+| **System** | `GET` | `/api/metadata` | Optional `X-Correlation-ID` | — | — | `200 OK`: `ApiResponseDto<object>` (`Application`, `Version`, `Framework`, `Status`, `Environment`, `DatabaseEngine`, `ServerTimeUtc`) |
+| **System** | `GET` | `/health` | Optional `X-Correlation-ID` | — | — | `200 OK`: `text/plain` (`Healthy`) |
+| **Docs** *(Dev)* | `GET` | `/openapi/v1.json` | — | — | — | `200 OK`: OpenAPI 3.x JSON specification |
+| **Docs** *(Dev)* | `GET` | `/scalar/v1` | — | — | — | `200 OK`: Scalar interactive API documentation UI |
+| **Catalog** | `GET` | `/api/catalog/products` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<ProductDto>>` (`Id`, `ProductCode`, `Name`, `CategoryId`, `CategoryName`, `BaseUnitId`, `BaseUnitCode`, `DefaultSalesPrice`, `DefaultPurchasePrice`, `MinimumStock`, `IsActive`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Catalog** | `GET` | `/api/catalog/products/{id}` | `X-Tenant-Id` (required) | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<ProductDto>`<br>`404 Not Found` / `401`: `ApiResponseDto` failure |
+| **Catalog** | `GET` | `/api/catalog/categories` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<CategoryDto>>` (`Id`, `Name`, `Description`, `IsActive`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Catalog** | `GET` | `/api/catalog/uom` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<UnitOfMeasureDto>>` (`Id`, `UnitCode`, `Name`, `AllowFractional`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Inventory** | `GET` | `/api/inventory/warehouses` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<WarehouseDto>>` (`Id`, `WarehouseCode`, `Name`, `Address`, `IsActive`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Inventory** | `GET` | `/api/inventory/stock` | `X-Tenant-Id` (required) | Query: `warehouseId` (`Guid?`, optional) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<StockItemDto>>` (`Id`, `WarehouseId`, `WarehouseName`, `ProductId`, `ProductCode`, `ProductName`, `QuantityOnHand`, `QuantityReserved`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Inventory** | `GET` | `/api/inventory/batches` | `X-Tenant-Id` (required) | Query: `productId` (`Guid`), `warehouseId` (`Guid`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<StockBatchDto>>` (`Id`, `WarehouseId`, `ProductId`, `BatchCode`, `UnitCost`, `QuantityOnHand`, `QuantityReserved`, `QuantityAvailable`, `ExpiresAt`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Accounts** | `GET` | `/api/accounts` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<AccountDto>>` (`Id`, `AccountCode`, `AccountType`, `Name`, `PhoneNo`, `MobileNo`, `CurrentBalance`, `CreditLimit`, `RiskTier`, `IsActive`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Accounts** | `GET` | `/api/accounts/{id}` | `X-Tenant-Id` (required) | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<AccountDto>`<br>`404 Not Found` / `401`: `ApiResponseDto` failure |
+| **Accounts** | `GET` | `/api/accounts/{id}/ledger` | `X-Tenant-Id` (required) | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<LedgerEntryDto>>` (`Id`, `AccountId`, `OrderId`, `InvoiceId`, `EntryType`, `Amount`, `RunningBalance`, `Notes`, `CreatedAt`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Orders** | `GET` | `/api/orders` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<OrderDto>>` (`Id`, `OrderCode`, `AccountId`, `OrderStatus`, `PaymentTerms`, `TotalAmount`, `UpfrontPaidAmount`, `AiConfidenceScore`, `RequiresApproval`, `ApprovalReason`, `CreatedAt`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Orders** | `GET` | `/api/orders/{id}` | `X-Tenant-Id` (required) | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<OrderDto>`<br>`404 Not Found` / `401`: `ApiResponseDto` failure |
+| **Orders** | `POST` | `/api/orders` | `X-Tenant-Id` (required), `Content-Type: application/json` | — | `CreateOrderDto`: `AccountId`, `PaymentTerms`, `UpfrontPaidAmount`, `RawIntentSummary?`, `Items[]` (`ProductId`, `WarehouseId`, `BatchId?`, `OrderedUnitId`, `OrderedQuantity`, `OrderedUnitPrice`) | `201 Created` (`Location: /api/orders/{id}`): `ApiResponseDto<OrderDto>`<br>`400` / `401`: `ApiResponseDto` failure |
+| **Invoicing** | `GET` | `/api/invoices` | `X-Tenant-Id` (required) | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<InvoiceDto>>` (`Id`, `InvoiceType`, `VoucherSeries`, `InvoiceNumber`, `OrderId`, `AccountId`, `InvoiceStatus`, `SubtotalAmount`, `DiscountAmount`, `TaxAmount`, `GrandTotal`, `AmountPaid`, `BalanceDue`, `DueDate`, `IssuedAt`)<br>`400` / `401`: `ApiResponseDto` failure |
+| **Invoicing** | `GET` | `/api/invoices/{id}` | `X-Tenant-Id` (required) | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<InvoiceDto>`<br>`404 Not Found` / `401`: `ApiResponseDto` failure |
+| **Invoicing** | `POST` | `/api/invoices` | `X-Tenant-Id` (required), `Content-Type: application/json` | — | `CreateInvoiceDto`: `InvoiceType`, `InvoiceNumber`, `OrderId?`, `AccountId`, `WarehouseId?`, `TransporterAccountId?`, `BiltyNumber?`, `DiscountAmount`, `DueDate?`, `Notes?`, `Items[]` (`ProductId`, `WarehouseId`, `BatchId`, `UnitId`, `Quantity`, `UnitPrice`, `DiscountAmount`, `TaxRate`), `Charges[]` (`ChargeType`, `ChargeDirection`, `AccountingTreatment`, `PayableAccountId?`, `Amount`, `Notes?`) | `201 Created` (`Location: /api/invoices/{id}`): `ApiResponseDto<InvoiceDto>`<br>`400` / `401`: `ApiResponseDto` failure |
+| **AI Chat** | `POST` | `/api/aichat/message` | `X-Tenant-Id` (required), `Content-Type: application/json` | — | `string` (JSON string message body) | `200 OK`: `ApiResponseDto<NormalizedIntentDto>` (`IntentType`, `ConfidenceScore`, `CustomerIdentifier`, `Items[]`, `Parameters`, `RawText`)<br>`400` / `401`: `ApiResponseDto` failure *(currently stubbed)* |
+| **Webhooks** | `GET` | `/api/webhooks/whatsapp` | — *(public)* | Query: `hub.mode`, `hub.verify_token`, `hub.challenge` | — | `200 OK`: `challenge` string (if `hub.mode=subscribe` & non-empty token)<br>`403 Forbidden`: otherwise |
+| **Webhooks** | `POST` | `/api/webhooks/whatsapp` | — *(public; Meta HMAC signature header)* | — | `object` (Meta Cloud API webhook JSON payload) | `200 OK`: empty body *(currently stubbed)* |
+| **SignalR** | `WSS` | `/hubs/ledger` | `X-Tenant-Id` (optional) | — | WebSocket / SignalR messages | Real-time ERP stock & AI decision trace events |
 
 ### Interactive Documentation
 * **Scalar Interactive UI:** `http://localhost:5284/scalar/v1` (or `https://localhost:7274/scalar/v1`)

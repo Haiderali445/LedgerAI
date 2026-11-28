@@ -210,7 +210,7 @@ flowchart TB
 | **Modular Monolith** | `src/Modules/{TenantAdmin, Catalog, Inventory, Accounts, Orders, Invoicing, Operations}` | Encapsulates domain logic into clean bounded contexts within a single deployment unit, avoiding microservice network latency while keeping strict boundaries. |
 | **Repository & Unit of Work (UoW)** | `src/Data/Repositories/` & `src/Data/UnitOfWork/` | Abstracts EF Core `DbContext` interactions and guarantees atomic multi-entity ACID transactions across modules. |
 | **Transactional Outbox Pattern** | `outbox_events` table + `src/Communication/Workers/OutboxDispatcherWorker.cs` | Guarantees reliable asynchronous delivery of WhatsApp messages and SignalR notifications without 2-phase commits. |
-| **EF Core Interceptor Pattern** | `src/Data/Interceptors/TenantRlsInterceptor.cs` | Injects `SET LOCAL app.current_tenant = '{tenantId}';` immediately on opening every connection, ensuring PostgreSQL RLS applies to all queries. |
+| **EF Core Interceptor Pattern** | `src/Data/Interceptors/TenantRlsInterceptor.cs` | Implements `DbConnectionInterceptor` and `ISaveChangesInterceptor` to execute `set_config('app.current_tenant', @tenantId, false)` on connection open and before `SaveChanges`, ensuring PostgreSQL RLS applies across pooled connections. |
 | **Chain of Responsibility (Pipeline)** | `src/AI/Pipelines/` (`TextSanitizer` → `IntentExtractor` → `IntentValidation`) | Sequences natural language sanitization, structured JSON schema parsing, and entity validation into isolated stages. |
 | **Supervisor & Tool-Calling Agent** | `src/AI/Agents/SupervisorAgent.cs` & `src/AI/Tools/` | Decouples LLM natural language reasoning from deterministic database operations using typed C# tool methods. |
 | **Circuit Breaker & Fallback Router** | `src/AI/Routers/LlmFailoverRouter.cs` (Polly v8) | Automatically fails over across Groq API keys on HTTP 429 rate limits, and routes to HuggingFace on timeouts. |
@@ -266,6 +266,7 @@ LedgerAI/                                           # Root Repository Directory 
         │   ├── Security/
         │   │   ├── JwtSettings.cs                  # JWT Secret, Issuer, Audience, Expiry config model
         │   │   ├── TenantContext.cs                # Scoped tenant resolution context
+        │   │   ├── TenantResolutionMiddleware.cs   # Resolves & validates active X-Tenant-Id per request
         │   │   └── AppRoles.cs                     # Role definitions (Owner, Admin, Manager, Operator, Viewer)
         │   └── Enums/
         │       ├── OrderStatus.cs                  # PendingApproval, Validated, Committed, Rejected, Cancelled
@@ -285,7 +286,7 @@ LedgerAI/                                           # Root Repository Directory 
         │   ├── UnitOfWork/
         │   │   └── UnitOfWork.cs                   # UnitOfWork managing EF Core transactions
         │   ├── Interceptors/
-        │   │   └── TenantRlsInterceptor.cs         # DbConnectionInterceptor injecting PostgreSQL RLS session
+        │   │   └── TenantRlsInterceptor.cs         # DbConnectionInterceptor & ISaveChangesInterceptor for PostgreSQL RLS
         │   ├── Migrations/                         # EF Core Code-First migration output directory
         │   ├── Seeders/
         │   │   └── DbSeeder.cs                     # Database baseline seeder shell
@@ -319,13 +320,13 @@ LedgerAI/                                           # Root Repository Directory 
         │   │   ├── Tenant.cs                       # Multi-tenant root entity (code, currency, NTN/STRN, WhatsApp ID)
         │   │   ├── User.cs                         # User entity scoped to tenant with RBAC roles
         │   │   ├── ITenantService.cs               # Tenant provisioning interface
-        │   │   └── TenantService.cs                # Tenant service implementation stub
+        │   │   └── TenantService.cs                # EF Core tenant service implementation
         │   ├── Catalog/
         │   │   ├── Category.cs                     # Product category classification entity
         │   │   ├── UnitOfMeasure.cs                # Two-tier UOM entity with fractional flags & JSONB aliases
         │   │   ├── Product.cs                      # Product master entity with WAC, prices & pack conversions
         │   │   ├── ICatalogService.cs              # Catalog management interface
-        │   │   └── CatalogService.cs               # Catalog service implementation stub
+        │   │   └── CatalogService.cs               # EF Core catalog service implementation
         │   ├── Inventory/
         │   │   ├── Warehouse.cs                    # Godown/warehouse physical location entity
         │   │   ├── StockItem.cs                    # Trigger-aggregated warehouse stock totals entity
@@ -333,24 +334,24 @@ LedgerAI/                                           # Root Repository Directory 
         │   │   ├── StockMovement.cs                # Immutable stock movement audit log entity
         │   │   ├── StockReservation.cs             # Explicit order-to-batch stock reservation entity
         │   │   ├── IInventoryService.cs            # Inventory operations interface
-        │   │   └── InventoryService.cs             # Inventory service implementation stub
+        │   │   └── InventoryService.cs             # EF Core inventory service implementation
         │   ├── Accounts/
         │   │   ├── Account.cs                      # Unified party account entity (Customer, Supplier, Transporter)
         │   │   ├── LedgerEntry.cs                  # Double-entry style Khata ledger entry entity (DEBIT / CREDIT)
         │   │   ├── LedgerAllocation.cs             # FIFO debit/credit payment allocation pair entity
         │   │   ├── IAccountService.cs              # Party account operations interface
-        │   │   └── AccountService.cs               # Account service implementation stub
+        │   │   └── AccountService.cs               # EF Core account service implementation
         │   ├── Orders/
         │   │   ├── Order.cs                        # Sales order entity with state machine and approval gates
         │   │   ├── OrderItem.cs                    # Order line item entity with converted base quantities
         │   │   ├── IOrderService.cs                # Order processing interface
-        │   │   └── OrderService.cs                 # Order service implementation stub
+        │   │   └── OrderService.cs                 # EF Core order service implementation
         │   ├── Invoicing/
         │   │   ├── Invoice.cs                      # Dual-series voucher entity (00 Purchase / 01 Sale)
         │   │   ├── InvoiceItem.cs                  # Invoice line item entity with COGS & tax calculations
         │   │   ├── InvoiceCharge.cs                # Localized wholesale charge entity (Bilty, Mazdoori, WHT, Kasar)
         │   │   ├── IInvoiceService.cs              # Invoicing operations interface
-        │   │   └── InvoiceService.cs               # Invoicing service implementation stub
+        │   │   └── InvoiceService.cs               # EF Core invoicing service implementation
         │   └── Operations/
         │       ├── InboundMessage.cs               # WhatsApp/PWA inbound message ingress record entity
         │       ├── OutboxEvent.cs                  # Transactional Outbox pattern event entity
@@ -507,7 +508,7 @@ erDiagram
 ### 5.3 Row-Level Security (RLS) & Concurrency Engine
 
 1. **Row-Level Security Enforcement:**  
-   Every table is secured with `ALTER TABLE <table> ENABLE ROW LEVEL SECURITY;` and `FORCE ROW LEVEL SECURITY`. Policies check `tenant_id = ledgerai_current_tenant_id()`. The C# layer executes `TenantRlsInterceptor` to set `SET LOCAL app.current_tenant = '{tenantId}'` on every connection.
+   Every table is secured with `ALTER TABLE <table> ENABLE ROW LEVEL SECURITY;` and `FORCE ROW LEVEL SECURITY`. Policies check `tenant_id = ledgerai_current_tenant_id()`. The C# layer executes `TenantRlsInterceptor` to set `set_config('app.current_tenant', @tenantId, false)` on connection open and before `SaveChanges` / `SaveChangesAsync`.
 2. **Trigger-Guarded Aggregate Stock (`trg_guard_stock_items_direct_write`):**  
    Direct inserts or updates to `stock_items` are blocked at the engine level (`pg_trigger_depth() < 2`). Aggregate quantities on hand and reserved are recalculated exclusively by trigger `trg_sync_stock_items_from_batches` using `pg_advisory_xact_lock`.
 3. **Atomic Concurrency Stored Functions:**
@@ -859,6 +860,7 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
 
 7. **Verify Running Endpoints:**
    * **System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
+   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 22 REST, Docs, Webhook, and SignalR endpoints with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
    * **OpenAPI Specification:** `http://localhost:5284/openapi/v1.json`
