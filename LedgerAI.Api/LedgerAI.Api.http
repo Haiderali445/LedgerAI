@@ -40,3 +40,229 @@ GET {{LedgerAI.Api_HostAddress}}/health
 Accept: application/json
 X-Tenant-Id: {{MasterTenantId}}
 X-Correlation-ID: {{$guid}}
+
+###
+# User Management (Master Tenant: MASTER-PKR | Seeded: OWNER-001, ADMIN-001, OPERATOR-001)
+
+# 1. List all users in Master Tenant
+GET {{LedgerAI.Api_HostAddress}}/api/users
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 2. List active Operator users (filter by role & isActive)
+GET {{LedgerAI.Api_HostAddress}}/api/users?role=Operator&isActive=true
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 3. Get Master Owner (OWNER-001) by deterministic ID
+# Seeded IDs: OWNER-001 = 8a47cb3a-79f8-2abd-5636-20ed11d64497 | ADMIN-001 = 07a77b60-b2ff-8ded-bd34-529f131d10e2 | OPERATOR-001 = 1a804678-0fcc-faec-7d0c-c395d49209be
+GET {{LedgerAI.Api_HostAddress}}/api/users/8a47cb3a-79f8-2abd-5636-20ed11d64497
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 4. Create a new user in Master Tenant
+POST {{LedgerAI.Api_HostAddress}}/api/users
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "userCode": "MANAGER-001",
+  "fullName": "Branch Manager",
+  "email": "manager001@ledgerai.local",
+  "role": "Manager",
+  "password": "LedgerAI@2026!",
+  "isActive": true
+}
+
+###
+
+# 5. Update user (replace {userId} with created user's Id)
+PUT {{LedgerAI.Api_HostAddress}}/api/users/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "userCode": "MANAGER-001",
+  "fullName": "Senior Branch Manager",
+  "email": "manager001@ledgerai.local",
+  "role": "Manager",
+  "isActive": true
+}
+
+###
+
+# 6. Deactivate user (soft-deactivate to preserve RESTRICT FK references)
+DELETE {{LedgerAI.Api_HostAddress}}/api/users/00000000-0000-0000-0000-000000000000
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+# Catalog CRUD (Master Tenant: MASTER-PKR)
+
+POST {{LedgerAI.Api_HostAddress}}/api/catalog/categories
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "name": "Pulses",
+  "description": "Wholesale lentils and pulses",
+  "isActive": true
+}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/catalog/uom
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "unitCode": "CARTON",
+  "name": "Carton",
+  "allowFractional": false,
+  "aliasesJson": "[\"carton\",\"peti\"]",
+  "isActive": true
+}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/catalog/products
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "productCode": "SUGAR-50KG",
+  "name": "Refined White Sugar 50KG",
+  "categoryId": null,
+  "baseUnitId": "00000000-0000-0000-0000-000000000000",
+  "packSize": 50,
+  "defaultPurchasePrice": 6200,
+  "defaultSalesPrice": 6500,
+  "minimumStock": 10,
+  "isService": false,
+  "isActive": true,
+  "attributesJson": "{\"aliases\": [\"chini\",\"cheeni\"]}"
+}
+
+###
+# Inventory CRUD & Append-Only Movements (Master Tenant: MASTER-PKR)
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/warehouses
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseCode": "WH-NORTH",
+  "name": "North Wholesale Godown",
+  "address": "Plot 14, Grain Market",
+  "isActive": true
+}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/batches
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseId": "00000000-0000-0000-0000-000000000000",
+  "productId": "00000000-0000-0000-0000-000000000000",
+  "batchCode": "BATCH-2026-001",
+  "unitCost": 6200,
+  "quantityOnHand": 100
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/inventory/movements
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/movements
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseId": "00000000-0000-0000-0000-000000000000",
+  "productId": "00000000-0000-0000-0000-000000000000",
+  "batchId": "00000000-0000-0000-0000-000000000000",
+  "movementType": "Adjustment",
+  "quantityDelta": 10,
+  "unitCost": 6200,
+  "referenceType": "MANUAL_ADJUSTMENT",
+  "referenceId": "{{$guid}}",
+  "notes": "Physical stock count reconciliation"
+}
+
+###
+# Accounts CRUD (Master Tenant: MASTER-PKR)
+
+POST {{LedgerAI.Api_HostAddress}}/api/accounts
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "accountCode": "CUST-002",
+  "accountType": "Customer",
+  "name": "Al-Madina Traders",
+  "phoneNo": "03001234567",
+  "openingBalance": 0,
+  "creditLimit": 500000,
+  "riskTier": "Low",
+  "isActive": true
+}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/accounts/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "accountCode": "CUST-002",
+  "accountType": "Customer",
+  "name": "Al-Madina Wholesale Traders",
+  "phoneNo": "03001234567",
+  "creditLimit": 750000,
+  "riskTier": "Medium",
+  "isActive": true
+}
+
+###
+
+DELETE {{LedgerAI.Api_HostAddress}}/api/accounts/00000000-0000-0000-0000-000000000000
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}

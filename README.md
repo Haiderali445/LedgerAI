@@ -293,16 +293,24 @@ LedgerAI/                                           # Root Repository Directory 
         │   └── Dtos/                               # Decoupled Request & Response Data Transfer Objects
         │       ├── Common/
         │       │   └── ApiResponseDto.cs           # Standard JSON response wrapper (Success, Message, Data, Errors)
+        │       ├── Users/
+        │       │   ├── UserDto.cs                  # Tenant-scoped user view DTO (excludes password_hash)
+        │       │   ├── CreateUserDto.cs            # User creation DTO with role & optional password
+        │       │   └── UpdateUserDto.cs            # User update DTO
         │       ├── Catalog/
         │       │   ├── CategoryDto.cs              # Category transfer DTO
         │       │   ├── UnitOfMeasureDto.cs         # Unit of measure transfer DTO
-        │       │   └── ProductDto.cs               # Product transfer DTO with UOM & pricing details
+        │       │   ├── ProductDto.cs               # Product transfer DTO with UOM & pricing details
+        │       │   ├── CreateUpdateProductDto.cs   # Product create/update DTOs
+        │       │   └── CreateUpdateCategoryUomDto.cs # Category & UOM create/update DTOs
         │       ├── Inventory/
         │       │   ├── WarehouseDto.cs             # Warehouse information DTO
         │       │   ├── StockBatchDto.cs            # Batch stock DTO with FEFO expiry & availability
-        │       │   └── StockMovementDto.cs         # Inventory movement ledger audit DTO
+        │       │   ├── StockMovementDto.cs         # Inventory movement ledger audit DTO
+        │       │   └── CreateUpdateInventoryDto.cs # Warehouse, batch & stock movement input DTOs
         │       ├── Accounts/
         │       │   ├── AccountDto.cs               # Party account DTO with balances and risk tier
+        │       │   ├── CreateUpdateAccountDto.cs   # Party account create/update DTOs
         │       │   ├── LedgerEntryDto.cs           # Khata ledger entry DTO
         │       │   └── PaymentAllocationDto.cs     # FIFO debit/credit allocation matching DTO
         │       ├── Orders/
@@ -320,7 +328,9 @@ LedgerAI/                                           # Root Repository Directory 
         │   │   ├── Tenant.cs                       # Multi-tenant root entity (code, currency, NTN/STRN, WhatsApp ID)
         │   │   ├── User.cs                         # User entity scoped to tenant with RBAC roles
         │   │   ├── ITenantService.cs               # Tenant provisioning interface
-        │   │   └── TenantService.cs                # EF Core tenant service implementation
+        │   │   ├── TenantService.cs                # EF Core tenant service implementation
+        │   │   ├── IUserService.cs                 # Tenant-scoped user management interface
+        │   │   └── UserService.cs                  # EF Core user management service with PBKDF2 hashing
         │   ├── Catalog/
         │   │   ├── Category.cs                     # Product category classification entity
         │   │   ├── UnitOfMeasure.cs                # Two-tier UOM entity with fractional flags & JSONB aliases
@@ -388,9 +398,10 @@ LedgerAI/                                           # Root Repository Directory 
         └── Api/                                    # Presentation Layer (Controllers, Webhooks & Hubs)
             ├── Controllers/
             │   ├── SystemMetadataController.cs     # Working health, version & environment metadata endpoint
-            │   ├── CatalogController.cs            # Products, categories & UOM REST endpoints
-            │   ├── InventoryController.cs          # Warehouses, stock items & batch stock endpoints
-            │   ├── AccountsController.cs           # Party registers, credit limits & Khata endpoints
+            │   ├── UsersController.cs              # Tenant-scoped user CRUD & deactivation endpoints
+            │   ├── CatalogController.cs            # Products, categories & UOM full CRUD endpoints
+            │   ├── InventoryController.cs          # Warehouses, stock, FEFO batches & append-only movements endpoints
+            │   ├── AccountsController.cs           # Party registers, CRUD, credit limits & Khata endpoints
             │   ├── OrdersController.cs             # Order lifecycle management endpoints
             │   ├── InvoicesController.cs           # Dual-series voucher generation & billing endpoints
             │   └── AiChatController.cs             # Interactive natural language chat endpoint
@@ -860,7 +871,7 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
 
 7. **Verify Running Endpoints:**
    * **System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
-   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 22 REST, Docs, Webhook, and SignalR endpoints with required headers and DTOs.
+   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 46 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, and append-only stock movements) with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
    * **OpenAPI Specification:** `http://localhost:5284/openapi/v1.json`

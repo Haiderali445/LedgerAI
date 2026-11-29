@@ -1,7 +1,9 @@
+using System.Text.Json;
 using LedgerAI.Api.Core.Common;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Data.Context;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace LedgerAI.Api.Modules.Accounts;
 
@@ -73,18 +75,144 @@ public class AccountService : IAccountService
         if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
             return Result.Failure<Account>("Tenant context is not set.");
 
+        var validationError = ValidateAccountInput(account);
+        if (validationError is not null)
+            return Result.Failure<Account>(validationError);
+
+        var normalizedCode = account.AccountCode.Trim();
+
         try
         {
+            var duplicate = await _context.Accounts
+                .AsNoTracking()
+                .AnyAsync(a => a.TenantId == tenantId.Value && a.AccountCode.ToLower() == normalizedCode.ToLower(), cancellationToken);
+
+            if (duplicate)
+                return Result.Failure<Account>($"Account code '{normalizedCode}' already exists for this tenant.");
+
             account.TenantId = tenantId.Value;
+            account.AccountCode = normalizedCode;
+            account.Name = account.Name.Trim();
+            account.IsDeleted = false;
+            account.CurrentBalance = account.OpeningBalance;
+            account.ReservedCredit = 0m;
 
             await _context.Accounts.AddAsync(account, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
 
             return Result.Success(account);
         }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogWarning(ex, "Database constraint violation creating account {AccountCode} for tenant {TenantId}", normalizedCode, tenantId);
+            return Result.Failure<Account>(MapDbConstraintError(ex));
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error creating account {AccountCode} for tenant {TenantId}", account.AccountCode, tenantId);
+            _logger.LogError(ex, "Error creating account {AccountCode} for tenant {TenantId}", normalizedCode, tenantId);
+            return Result.Failure<Account>(ex.Message);
+        }
+    }
+
+    public async Task<Result<Account>> UpdateAccountAsync(
+        Guid id,
+        Account account,
+        Guid? modifiedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
+            return Result.Failure<Account>("Tenant context is not set.");
+
+        var validationError = ValidateAccountInput(account);
+        if (validationError is not null)
+            return Result.Failure<Account>(validationError);
+
+        var normalizedCode = account.AccountCode.Trim();
+
+        try
+        {
+            var existing = await _context.Accounts
+                .FirstOrDefaultAsync(a => a.TenantId == tenantId.Value && a.Id == id && !a.IsDeleted, cancellationToken);
+
+            if (existing is null)
+                return Result.Failure<Account>("Account not found.");
+
+            var duplicate = await _context.Accounts
+                .AsNoTracking()
+                .AnyAsync(a => a.TenantId == tenantId.Value && a.Id != id && a.AccountCode.ToLower() == normalizedCode.ToLower(), cancellationToken);
+
+            if (duplicate)
+                return Result.Failure<Account>($"Account code '{normalizedCode}' already exists for this tenant.");
+
+            existing.AccountCode = normalizedCode;
+            existing.AccountType = account.AccountType;
+            existing.SubCategory = account.SubCategory;
+            existing.Name = account.Name.Trim();
+            existing.CnicNo = account.CnicNo;
+            existing.PhoneNo = account.PhoneNo;
+            existing.MobileNo = account.MobileNo;
+            existing.WhatsAppWamidRef = account.WhatsAppWamidRef;
+            existing.Email = account.Email;
+            existing.NtnNo = account.NtnNo;
+            existing.StrnNo = account.StrnNo;
+            existing.IbanNo = account.IbanNo;
+            existing.BankAccountNo = account.BankAccountNo;
+            existing.ContactPerson = account.ContactPerson;
+            existing.CpContactNo = account.CpContactNo;
+            existing.Address = account.Address;
+            existing.BusinessAddress = account.BusinessAddress;
+            existing.Remarks = account.Remarks;
+            existing.CreditLimit = account.CreditLimit;
+            existing.RiskTier = account.RiskTier;
+            existing.IsActive = account.IsActive;
+            existing.MetadataJson = account.MetadataJson;
+            existing.ModifiedBy = modifiedBy;
+            existing.ModifiedAt = DateTimeOffset.UtcNow;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return Result.Success(existing);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogWarning(ex, "Database constraint violation updating account {AccountId} for tenant {TenantId}", id, tenantId);
+            return Result.Failure<Account>(MapDbConstraintError(ex));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating account {AccountId} for tenant {TenantId}", id, tenantId);
+            return Result.Failure<Account>(ex.Message);
+        }
+    }
+
+    public async Task<Result<Account>> SoftDeleteAccountAsync(
+        Guid id,
+        Guid? modifiedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
+            return Result.Failure<Account>("Tenant context is not set.");
+
+        try
+        {
+            var existing = await _context.Accounts
+                .FirstOrDefaultAsync(a => a.TenantId == tenantId.Value && a.Id == id && !a.IsDeleted, cancellationToken);
+
+            if (existing is null)
+                return Result.Failure<Account>("Account not found.");
+
+            existing.IsDeleted = true;
+            existing.IsActive = false;
+            existing.ModifiedBy = modifiedBy;
+            existing.ModifiedAt = DateTimeOffset.UtcNow;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return Result.Success(existing);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error soft-deleting account {AccountId} for tenant {TenantId}", id, tenantId);
             return Result.Failure<Account>(ex.Message);
         }
     }
@@ -111,5 +239,57 @@ public class AccountService : IAccountService
             _logger.LogError(ex, "Error retrieving ledger entries for account {AccountId} and tenant {TenantId}", accountId, tenantId);
             return Result.Failure<IReadOnlyList<LedgerEntry>>(ex.Message);
         }
+    }
+
+    private static string? ValidateAccountInput(Account account)
+    {
+        if (string.IsNullOrWhiteSpace(account.AccountCode) || string.IsNullOrWhiteSpace(account.Name))
+            return "AccountCode and Name are required.";
+
+        if (!Enum.IsDefined(account.AccountType))
+            return "Invalid AccountType. Allowed values: Customer, Supplier, Bank, Cash, Expense, Transporter, Investor.";
+
+        if (!Enum.IsDefined(account.RiskTier))
+            return "Invalid RiskTier. Allowed values: Low, Medium, High, Critical.";
+
+        if (account.CreditLimit < 0)
+            return "CreditLimit cannot be negative.";
+
+        if (!IsValidJson(account.MetadataJson))
+            return "MetadataJson must be valid JSON.";
+
+        return null;
+    }
+
+    private static bool IsValidJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return false;
+
+        try
+        {
+            using var _ = JsonDocument.Parse(json);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static string MapDbConstraintError(DbUpdateException ex)
+    {
+        if (ex.InnerException is PostgresException pg)
+        {
+            return pg.SqlState switch
+            {
+                "23505" => "An account with the same account code already exists for this tenant.",
+                "23503" => "Referenced entity does not exist or cannot be modified due to existing references.",
+                "23514" => "Account data violates a database check constraint.",
+                _ => pg.MessageText
+            };
+        }
+
+        return ex.Message;
     }
 }
