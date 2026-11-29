@@ -60,6 +60,7 @@ builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 
 // 4. Domain Feature Modules (Service Stubs)
 builder.Services.AddScoped<ITenantService, TenantService>();
+builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
