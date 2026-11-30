@@ -40,3 +40,670 @@ GET {{LedgerAI.Api_HostAddress}}/health
 Accept: application/json
 X-Tenant-Id: {{MasterTenantId}}
 X-Correlation-ID: {{$guid}}
+
+###
+# User Management (Master Tenant: MASTER-PKR | Seeded: OWNER-001, ADMIN-001, OPERATOR-001)
+
+# 1. List all users in Master Tenant
+GET {{LedgerAI.Api_HostAddress}}/api/users
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 2. List active Operator users (filter by role & isActive)
+GET {{LedgerAI.Api_HostAddress}}/api/users?role=Operator&isActive=true
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 3. Get Master Owner (OWNER-001) by deterministic ID
+# Seeded IDs: OWNER-001 = 8a47cb3a-79f8-2abd-5636-20ed11d64497 | ADMIN-001 = 07a77b60-b2ff-8ded-bd34-529f131d10e2 | OPERATOR-001 = 1a804678-0fcc-faec-7d0c-c395d49209be
+GET {{LedgerAI.Api_HostAddress}}/api/users/8a47cb3a-79f8-2abd-5636-20ed11d64497
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 4. Create a new user in Master Tenant
+POST {{LedgerAI.Api_HostAddress}}/api/users
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "userCode": "MANAGER-001",
+  "fullName": "Branch Manager",
+  "email": "manager001@ledgerai.local",
+  "role": "Manager",
+  "password": "LedgerAI@2026!",
+  "isActive": true
+}
+
+###
+
+# 5. Update user (replace {userId} with created user's Id)
+PUT {{LedgerAI.Api_HostAddress}}/api/users/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "userCode": "MANAGER-001",
+  "fullName": "Senior Branch Manager",
+  "email": "manager001@ledgerai.local",
+  "role": "Manager",
+  "isActive": true
+}
+
+###
+
+# 6. Deactivate user (soft-deactivate to preserve RESTRICT FK references)
+DELETE {{LedgerAI.Api_HostAddress}}/api/users/00000000-0000-0000-0000-000000000000
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+# Catalog CRUD (Master Tenant: MASTER-PKR)
+
+POST {{LedgerAI.Api_HostAddress}}/api/catalog/categories
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "name": "Pulses",
+  "description": "Wholesale lentils and pulses",
+  "isActive": true
+}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/catalog/uom
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "unitCode": "CARTON",
+  "name": "Carton",
+  "allowFractional": false,
+  "aliasesJson": "[\"carton\",\"peti\"]",
+  "isActive": true
+}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/catalog/products
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "productCode": "SUGAR-50KG",
+  "name": "Refined White Sugar 50KG",
+  "categoryId": null,
+  "baseUnitId": "00000000-0000-0000-0000-000000000000",
+  "packSize": 50,
+  "defaultPurchasePrice": 6200,
+  "defaultSalesPrice": 6500,
+  "minimumStock": 10,
+  "isService": false,
+  "isActive": true,
+  "attributesJson": "{\"aliases\": [\"chini\",\"cheeni\"]}"
+}
+
+###
+# Inventory CRUD & Append-Only Movements (Master Tenant: MASTER-PKR)
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/warehouses
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseCode": "WH-NORTH",
+  "name": "North Wholesale Godown",
+  "address": "Plot 14, Grain Market",
+  "isActive": true
+}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/batches
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseId": "00000000-0000-0000-0000-000000000000",
+  "productId": "00000000-0000-0000-0000-000000000000",
+  "batchCode": "BATCH-2026-001",
+  "unitCost": 6200,
+  "quantityOnHand": 100
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/inventory/movements
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/movements
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseId": "00000000-0000-0000-0000-000000000000",
+  "productId": "00000000-0000-0000-0000-000000000000",
+  "batchId": "00000000-0000-0000-0000-000000000000",
+  "movementType": "Adjustment",
+  "quantityDelta": 10,
+  "unitCost": 6200,
+  "referenceType": "MANUAL_ADJUSTMENT",
+  "referenceId": "{{$guid}}",
+  "notes": "Physical stock count reconciliation"
+}
+
+###
+# Accounts CRUD (Master Tenant: MASTER-PKR)
+
+POST {{LedgerAI.Api_HostAddress}}/api/accounts
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "accountCode": "CUST-002",
+  "accountType": "Customer",
+  "name": "Al-Madina Traders",
+  "phoneNo": "03001234567",
+  "openingBalance": 0,
+  "creditLimit": 500000,
+  "riskTier": "Low",
+  "isActive": true
+}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/accounts/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "accountCode": "CUST-002",
+  "accountType": "Customer",
+  "name": "Al-Madina Wholesale Traders",
+  "phoneNo": "03001234567",
+  "creditLimit": 750000,
+  "riskTier": "Medium",
+  "isActive": true
+}
+
+###
+
+DELETE {{LedgerAI.Api_HostAddress}}/api/accounts/00000000-0000-0000-0000-000000000000
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+# Part 1: Udhaar Khata Ledger Lifecycle & FIFO Payment Allocation (Master Tenant: MASTER-PKR | Account: CUST-001)
+# First fetch CUST-001 ID from GET /api/accounts and set @Cust001AccountId below.
+@Cust001AccountId = 00000000-0000-0000-0000-000000000000
+
+# 1. Post a DEBIT ledger entry for CUST-001 (increases receivable: +amount)
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "entryType": "DEBIT",
+  "amount": 15000.0000,
+  "notes": "Manual Udhaar Khata debit charge for CUST-001",
+  "idempotencyKey": "khata-debit-{{$guid}}",
+  "enforceCreditLimit": true,
+  "autoAllocateFifo": false
+}
+
+###
+
+# 2. Post a CREDIT payment entry for CUST-001 with automatic FIFO allocation
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "entryType": "CREDIT",
+  "amount": 12000.0000,
+  "notes": "Cash recovery from CUST-001 (FIFO auto-allocated)",
+  "idempotencyKey": "khata-credit-{{$guid}}",
+  "autoAllocateFifo": true
+}
+
+###
+
+# 3. Manually trigger FIFO allocation for an existing unallocated CREDIT entry
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger/allocate
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "creditEntryId": "00000000-0000-0000-0000-000000000000"
+}
+
+###
+
+# 4. Reverse an unallocated ledger entry (single counter-entry via reverses_entry_id)
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger/00000000-0000-0000-0000-000000000000/reverse
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "notes": "Correction reversal for erroneous entry",
+  "idempotencyKey": "khata-rev-{{$guid}}"
+}
+
+###
+
+# 5. List ledger entries and FIFO allocations for CUST-001
+GET {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger/allocations
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+# Part 2: Orders Lifecycle & FEFO Stock Reservations (Master Tenant: MASTER-PKR)
+# Seeded/Known IDs:
+#   Ahmed Account:  42d6d6ca-2822-4ae6-b8df-cd1f06ea55f0
+#   RICE-SUPER:     fetch from GET /api/catalog/products (or deterministic product:rice-super)
+#   WH-MAIN:        fetch from GET /api/inventory/warehouses
+#   CUST-001:       fetch from GET /api/accounts
+@AhmedAccountId = 42d6d6ca-2822-4ae6-b8df-cd1f06ea55f0
+@RiceSuperProductId = 00000000-0000-0000-0000-000000000000
+@WhMainId = 00000000-0000-0000-0000-000000000000
+@KgUnitId = 00000000-0000-0000-0000-000000000000
+
+# 1. Create order for Ahmed (high confidence -> VALIDATED + FEFO reservation + reserved_credit)
+POST {{LedgerAI.Api_HostAddress}}/api/orders
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "accountId": "{{AhmedAccountId}}",
+  "paymentTerms": "Credit",
+  "upfrontPaidAmount": 0,
+  "aiConfidenceScore": 0.96,
+  "idempotencyKey": "ord-ahmed-{{$guid}}",
+  "rawIntentSummary": "Ahmed requested 10 KG Super Basmati Rice from WH-MAIN",
+  "items": [
+    {
+      "productId": "{{RiceSuperProductId}}",
+      "warehouseId": "{{WhMainId}}",
+      "orderedUnitId": "{{KgUnitId}}",
+      "orderedQuantity": 10,
+      "orderedUnitPrice": 320.0000
+    }
+  ]
+}
+
+###
+
+# 2. Create low-confidence order for CUST-001 (routes to PENDING_APPROVAL: LOW_CONFIDENCE_SCORE)
+POST {{LedgerAI.Api_HostAddress}}/api/orders
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "accountId": "{{Cust001AccountId}}",
+  "paymentTerms": "Partial",
+  "upfrontPaidAmount": 1000.0000,
+  "aiConfidenceScore": 0.72,
+  "idempotencyKey": "ord-cust001-{{$guid}}",
+  "rawIntentSummary": "Ambiguous voice note for RICE-SUPER",
+  "items": [
+    {
+      "productId": "{{RiceSuperProductId}}",
+      "warehouseId": "{{WhMainId}}",
+      "orderedUnitId": "{{KgUnitId}}",
+      "orderedQuantity": 15,
+      "orderedUnitPrice": 320.0000
+    }
+  ]
+}
+
+###
+
+# 3. Edit a PENDING_APPROVAL order
+PUT {{LedgerAI.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "paymentTerms": "Partial",
+  "upfrontPaidAmount": 1500.0000,
+  "aiConfidenceScore": 0.90,
+  "rawIntentSummary": "Confirmed 12 KG RICE-SUPER after follow-up",
+  "items": [
+    {
+      "productId": "{{RiceSuperProductId}}",
+      "warehouseId": "{{WhMainId}}",
+      "orderedUnitId": "{{KgUnitId}}",
+      "orderedQuantity": 12,
+      "orderedUnitPrice": 320.0000
+    }
+  ]
+}
+
+###
+
+# 4. Approve a PENDING_APPROVAL order (reserves FEFO batches & applies reserved_credit)
+POST {{LedgerAI.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000/approve
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "approvedBy": "8a47cb3a-79f8-2abd-5636-20ed11d64497",
+  "notes": "Approved by Master Owner (OWNER-001)"
+}
+
+###
+
+# 5. Reject a PENDING_APPROVAL order
+POST {{LedgerAI.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000/reject
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "reason": "Customer requested cancellation before approval"
+}
+
+###
+
+# 6. Cancel a VALIDATED order (releases FEFO stock reservations & reverses reserved_credit)
+POST {{LedgerAI.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000/cancel
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "reason": "Order cancelled by operator"
+}
+
+###
+
+# 7. Inspect stock reservations for an order
+GET {{LedgerAI.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000/reservations
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+# Part 3: Dual-Series Invoicing (00 Purchase & 01 Sale + Charges & WAC) (Master Tenant: MASTER-PKR)
+@SupplierAccountId = 00000000-0000-0000-0000-000000000000
+@TransporterAccountId = 00000000-0000-0000-0000-000000000000
+
+# 1. Issue a 00 Purchase Invoice with FREIGHT_BILTY (CAPITALIZE_LANDED_COST) -> updates batch & product WAC
+POST {{LedgerAI.Api_HostAddress}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "invoiceType": "Purchase",
+  "invoiceNumber": "",
+  "accountId": "{{SupplierAccountId}}",
+  "warehouseId": "{{WhMainId}}",
+  "transporterAccountId": "{{TransporterAccountId}}",
+  "biltyNumber": "BLT-2026-001",
+  "discountAmount": 0,
+  "initialPaymentAmount": 0,
+  "idempotencyKey": "inv-00-{{$guid}}",
+  "notes": "Purchase of RICE-SUPER with Freight Bilty capitalized into WAC",
+  "items": [
+    {
+      "productId": "{{RiceSuperProductId}}",
+      "warehouseId": "{{WhMainId}}",
+      "batchCode": "BCH-RICE-20261130",
+      "expiresAt": "2027-11-30",
+      "unitId": "{{KgUnitId}}",
+      "quantity": 100,
+      "unitPrice": 250.0000,
+      "discountAmount": 0,
+      "taxRate": 0
+    }
+  ],
+  "charges": [
+    {
+      "chargeType": "FREIGHT_BILTY",
+      "chargeDirection": "AddToBill",
+      "accountingTreatment": "CapitalizeLandedCost",
+      "payableAccountId": "{{TransporterAccountId}}",
+      "amount": 1500.0000,
+      "notes": "Godown freight bilty"
+    }
+  ]
+}
+
+###
+
+# 2. Issue a standalone 01 Sale Invoice for Ahmed (FEFO auto-pick, DELIVERY_OUTBOUND + WHT, partial payment)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "invoiceType": "Sale",
+  "invoiceNumber": "",
+  "accountId": "{{AhmedAccountId}}",
+  "warehouseId": "{{WhMainId}}",
+  "discountAmount": 0,
+  "initialPaymentAmount": 2000.0000,
+  "idempotencyKey": "inv-01-ahmed-{{$guid}}",
+  "notes": "Direct 01 Sale Invoice for Ahmed",
+  "items": [
+    {
+      "productId": "{{RiceSuperProductId}}",
+      "warehouseId": "{{WhMainId}}",
+      "unitId": "{{KgUnitId}}",
+      "quantity": 10,
+      "unitPrice": 320.0000,
+      "discountAmount": 0,
+      "taxRate": 0
+    }
+  ],
+  "charges": [
+    {
+      "chargeType": "DELIVERY_OUTBOUND",
+      "chargeDirection": "AddToBill",
+      "accountingTreatment": "FulfillmentExpense",
+      "amount": 200.0000,
+      "notes": "Local rickshaw delivery"
+    }
+  ]
+}
+
+###
+
+# 3. Issue a 01 Sale Invoice from a VALIDATED Order (commits stock_reservations, releases reserved_credit, posts DEBIT)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices/from-order/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "discountAmount": 0,
+  "paymentAmount": 1500.0000,
+  "idempotencyKey": "inv-from-ord-{{$guid}}",
+  "notes": "Dispatched and billed from validated order",
+  "charges": []
+}
+
+###
+# Part 4: Invoice Payments, Returns/Void & Stock Adjustments/Transfers (Master Tenant: MASTER-PKR)
+
+# 1. Record a post-invoice payment on Ahmed's Sale Invoice (posts CREDIT + ledger_allocation + updates invoice status)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000/payments
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "amount": 1400.0000,
+  "notes": "Follow-up cash collection from Ahmed (42d6d6ca-2822-4ae6-b8df-cd1f06ea55f0)",
+  "idempotencyKey": "inv-pay-{{$guid}}"
+}
+
+###
+
+# 2. Record a partial Sales Return on Ahmed's Sale Invoice (restores stock_batches + SALES_RETURN + CREDIT ledger)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000/return
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "notes": "Damaged 2 KG bag returned by Ahmed",
+  "idempotencyKey": "inv-ret-{{$guid}}",
+  "items": [
+    {
+      "invoiceItemId": "00000000-0000-0000-0000-000000000000",
+      "quantity": 2.0000
+    }
+  ]
+}
+
+###
+
+# 3. Void an unpaid invoice (reverses ledger entry via reverses_entry_id + restores/deducts stock)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000/void
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "reason": "Entered against wrong party account",
+  "idempotencyKey": "inv-void-{{$guid}}"
+}
+
+###
+
+# 4. Stock Adjustment / Damage-Expiry on a batch in WH-MAIN
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/adjustments
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "warehouseId": "{{WhMainId}}",
+  "productId": "{{RiceSuperProductId}}",
+  "batchId": "00000000-0000-0000-0000-000000000000",
+  "quantityDelta": -1.5000,
+  "isDamageOrExpiry": true,
+  "notes": "Moisture spoilage in WH-MAIN"
+}
+
+###
+
+# 5. Inter-Warehouse Stock Transfer (TRANSFER_OUT -> TRANSFER_IN)
+@WhSecondaryId = 00000000-0000-0000-0000-000000000000
+
+POST {{LedgerAI.Api_HostAddress}}/api/inventory/transfers
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "sourceWarehouseId": "{{WhMainId}}",
+  "destinationWarehouseId": "{{WhSecondaryId}}",
+  "productId": "{{RiceSuperProductId}}",
+  "sourceBatchId": "00000000-0000-0000-0000-000000000000",
+  "quantity": 20.0000,
+  "notes": "Rebalance RICE-SUPER stock from WH-MAIN to secondary godown"
+}
+
+###
+# Status-Guarded Order & Invoice PUT / DELETE (Master Tenant: MASTER-PKR)
+
+# 1. Delete an unreserved/cancelled/rejected order (returns 409 Conflict if VALIDATED or COMMITTED)
+DELETE {{LedgerAI.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 2. Update a DRAFT invoice (returns 409 Conflict for ISSUED / PARTIALLY_PAID / PAID / VOID)
+PUT {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "discountAmount": 50.0000,
+  "notes": "Updated draft invoice notes"
+}
+
+###
+
+# 3. Delete a DRAFT invoice with no ledger/stock effects (returns 409 Conflict for ISSUED / PARTIALLY_PAID / PAID / VOID)
+DELETE {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}

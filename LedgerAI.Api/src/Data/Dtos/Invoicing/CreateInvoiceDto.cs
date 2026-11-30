@@ -12,7 +12,9 @@ public class CreateInvoiceDto
     public Guid? TransporterAccountId { get; set; }
     public string? BiltyNumber { get; set; }
     public decimal DiscountAmount { get; set; }
+    public decimal InitialPaymentAmount { get; set; }
     public DateOnly? DueDate { get; set; }
+    public string? IdempotencyKey { get; set; }
     public string? Notes { get; set; }
     public List<CreateInvoiceItemDto> Items { get; set; } = new();
     public List<CreateInvoiceChargeDto> Charges { get; set; } = new();
@@ -22,7 +24,10 @@ public class CreateInvoiceItemDto
 {
     public Guid ProductId { get; set; }
     public Guid WarehouseId { get; set; }
-    public Guid BatchId { get; set; }
+    public Guid? BatchId { get; set; }
+    public string? BatchCode { get; set; }
+    public DateOnly? ManufacturedAt { get; set; }
+    public DateOnly? ExpiresAt { get; set; }
     public Guid UnitId { get; set; }
     public decimal Quantity { get; set; }
     public decimal UnitPrice { get; set; }

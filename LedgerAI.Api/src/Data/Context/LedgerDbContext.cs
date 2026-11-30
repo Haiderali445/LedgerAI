@@ -430,15 +430,25 @@ public class LedgerDbContext : DbContext
         value => ToDb(value),
         value => FromDb(value))
     {
-        private static string ToDb(OrderStatus value) =>
-            value == OrderStatus.PendingApproval
-                ? "PENDING_APPROVAL"
-                : value.ToString().ToUpperInvariant();
+        private static string ToDb(OrderStatus value) => value switch
+        {
+            OrderStatus.PendingApproval => "PENDING_APPROVAL",
+            OrderStatus.Validated => "VALIDATED",
+            OrderStatus.Committed => "COMMITTED",
+            OrderStatus.Rejected => "REJECTED",
+            OrderStatus.Cancelled => "CANCELLED",
+            _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown order status.")
+        };
 
-        private static OrderStatus FromDb(string value) =>
-            value == "PENDING_APPROVAL"
-                ? OrderStatus.PendingApproval
-                : Enum.Parse<OrderStatus>(value, true);
+        private static OrderStatus FromDb(string value) => value.ToUpperInvariant() switch
+        {
+            "PENDING_APPROVAL" => OrderStatus.PendingApproval,
+            "VALIDATED" => OrderStatus.Validated,
+            "COMMITTED" => OrderStatus.Committed,
+            "REJECTED" => OrderStatus.Rejected,
+            "CANCELLED" => OrderStatus.Cancelled,
+            _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown order status.")
+        };
     }
 
     private sealed class ChargeDirectionConverter() : ValueConverter<ChargeDirection, string>(

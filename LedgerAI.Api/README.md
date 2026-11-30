@@ -111,7 +111,7 @@ sequenceDiagram
     Controller-->>Client: Return ApiResponseDto<T> JSON (200 OK / 400 Bad Request)
 ```
 
-`TenantResolutionMiddleware` prefers `X-Tenant-Id`, then checks `tenant_id` and `TenantId` claims. `TenantContext` is scoped per request; `TenantRlsInterceptor` uses its tenant ID to set `app.current_tenant` on an opened database connection. The project currently does not register authentication middleware or provide login/auth endpoints, so those claims and a runtime current-user identity are not presently populated by the API. Do not treat a client-supplied tenant header as proof of tenant membership in a production authentication design.
+`TenantResolutionMiddleware` prefers `X-Tenant-Id`, then checks `tenant_id` and `TenantId` claims, and validates that the resolved tenant exists and is active (`IsActive`) in `tenants` (returning `401 Unauthorized` if invalid or inactive). Public paths (`/health`, `/api/metadata`, `/api/webhooks`) bypass tenant validation. `TenantContext` is scoped per request; `TenantRlsInterceptor` uses its tenant ID to set `app.current_tenant` on opened connections and before `SaveChanges` / `SaveChangesAsync`. The project currently does not register authentication middleware or provide login/auth endpoints, so those claims and a runtime current-user identity are not presently populated by the API. Do not treat a client-supplied tenant header as proof of tenant membership in a production authentication design.
 
 ---
 
@@ -146,21 +146,22 @@ LedgerAI.Api/
     │   ├── Seeders/                            # DbSeeder.cs shell for baseline tenant data
     │   └── Dtos/                               # Strictly decoupled Request/Response contracts
     │       ├── Common/                         # ApiResponseDto.cs
-    │       ├── Catalog/                        # CategoryDto, UnitOfMeasureDto, ProductDto
-    │       ├── Inventory/                      # WarehouseDto, StockBatchDto, StockMovementDto
-    │       ├── Accounts/                       # AccountDto, LedgerEntryDto, PaymentAllocationDto
-    │       ├── Orders/                         # OrderDto, CreateOrderDto
-    │       ├── Invoicing/                      # InvoiceDto, CreateInvoiceDto
+    │       ├── Users/                          # UserDto, CreateUserDto, UpdateUserDto
+    │       ├── Catalog/                        # CategoryDto, UnitOfMeasureDto, ProductDto, CreateUpdateProductDto, CreateUpdateCategoryUomDto
+    │       ├── Inventory/                      # WarehouseDto, StockBatchDto, StockMovementDto, CreateUpdateInventoryDto, StockOperationsDto
+    │       ├── Accounts/                       # AccountDto, CreateUpdateAccountDto, LedgerEntryDto, LedgerLifecycleDto, PaymentAllocationDto
+    │       ├── Orders/                         # OrderDto, CreateOrderDto, OrderLifecycleDto (UpdatePending, Approve, Reject, Cancel, StockReservationDto)
+    │       ├── Invoicing/                      # InvoiceDto, CreateInvoiceDto, InvoiceLifecycleDto (FromOrder, Payments, Returns, Void, UpdateDraft)
     │       └── AI/                             # NormalizedIntentDto, AiDecisionLogDto
     │
     ├── Modules/                                # Bounded Domain Feature Modules
-    │   ├── TenantAdmin/                        # Tenant.cs, User.cs, ITenantService, TenantService
+    │   ├── TenantAdmin/                        # Tenant.cs, User.cs, ITenantService, TenantService, IUserService, UserService
     │   ├── Catalog/                            # Category.cs, UnitOfMeasure.cs, Product.cs, ICatalogService, CatalogService
-    │   ├── Inventory/                          # Warehouse.cs, StockItem.cs, StockBatch.cs, StockMovement.cs, StockReservation.cs
+    │   ├── Inventory/                          # Warehouse.cs, StockItem.cs, StockBatch.cs, StockMovement.cs, StockReservation.cs, IInventoryService, InventoryService
     │   ├── Accounts/                           # Account.cs, LedgerEntry.cs, LedgerAllocation.cs, IAccountService, AccountService
     │   ├── Orders/                             # Order.cs, OrderItem.cs, IOrderService, OrderService
     │   ├── Invoicing/                          # Invoice.cs, InvoiceItem.cs, InvoiceCharge.cs, IInvoiceService, InvoiceService
-    │   └── Operations/                         # InboundMessage.cs, OutboxEvent.cs, AuditLog.cs
+    │   └── Operations/                         # InboundMessage.cs, OutboxEvent.cs, AuditLog.cs, LedgerLifecycleService, OrderLifecycleService, InvoiceLifecycleService, StockOperationsService
     │
     ├── AI/                                     # Multi-Agent AI Orchestration Subsystem
     │   ├── Agents/                             # IntentExtractorAgent, SupervisorAgent, OrderAgent, LedgerAgent
@@ -175,7 +176,7 @@ LedgerAI.Api/
     │   └── Workers/                            # OutboxDispatcherWorker (BackgroundService)
     │
     └── Api/                                    # Presentation Layer
-        ├── Controllers/                        # SystemMetadataController, Catalog, Inventory, Accounts, Orders, Invoices, AiChat
+        ├── Controllers/                        # SystemMetadataController, Users, Catalog, Inventory, Accounts, Orders, Invoices, AiChat
         ├── Webhooks/                           # WhatsAppWebhookController (Meta ingress & verification)
         └── Hubs/                               # LedgerHub (SignalR WebSocket hub for UI telemetry & alerts)
 ```
@@ -192,7 +193,7 @@ LedgerAI.Api/
 | **`Accounts`** | `Account`, `LedgerEntry`, `LedgerAllocation` | Unified party register (`CUSTOMER`, `SUPPLIER`, `TRANSPORTER`), *Udhaar Khata* running balances, single-reversal entries, and automated FIFO payment allocation. |
 | **`Orders`** | `Order`, `OrderItem` | B2B sales order state machine (`PENDING_APPROVAL`, `VALIDATED`, `COMMITTED`, `REJECTED`, `CANCELLED`), confidence scoring, and credit limit exposure checks. |
 | **`Invoicing`** | `Invoice`, `InvoiceItem`, `InvoiceCharge` | Dual-series vouchers (`00` Purchase / `01` Sale), landed cost proration into WAC, stock commits, and localized wholesale charges (`Bilty`, `Mazdoori`, `WHT`, `Kasar`). |
-| **`Operations`** | `InboundMessage`, `OutboxEvent`, `AuditLog` | Inbound WhatsApp payload logging with `wamid` deduplication, Transactional Outbox event queue, and immutable audit trails. |
+| **`Operations`** | `InboundMessage`, `OutboxEvent`, `AuditLog` | Lifecycle orchestration (`LedgerLifecycleService`, `OrderLifecycleService`, `InvoiceLifecycleService`, `StockOperationsService`), WhatsApp ingress, Transactional Outbox, and immutable audit trails. |
 
 ---
 
@@ -268,8 +269,8 @@ Internal EF Core entity models (`src/Modules/*/Entities`) are strictly decoupled
 * **Controllers & Hubs** only accept and return strongly typed DTOs (`src/Data/Dtos/*`).
 * **Entities** are never serialized directly into HTTP responses, preventing accidental leakage of internal keys, password hashes, or sensitive financial state.
 
-### PostgreSQL Row-Level Security Connection Interceptor
-The `TenantRlsInterceptor` hooks into EF Core's connection lifecycle:
+### PostgreSQL Row-Level Security Connection & SaveChanges Interceptor
+`TenantRlsInterceptor` implements both `DbConnectionInterceptor` and `ISaveChangesInterceptor` so `app.current_tenant` is set on connection open and re-applied on already-open pooled connections before `SaveChanges` / `SaveChangesAsync`:
 ```csharp
 public override async Task ConnectionOpenedAsync(
     DbConnection connection,
@@ -279,13 +280,7 @@ public override async Task ConnectionOpenedAsync(
     var tenantId = _tenantProvider.GetCurrentTenantId();
     if (tenantId.HasValue && tenantId.Value != Guid.Empty)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT set_config('app.current_tenant', @tenantId, false)";
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = "@tenantId";
-        parameter.Value = tenantId.Value.ToString();
-        command.Parameters.Add(parameter);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await SetTenantContextAsync(connection, tenantId.Value, cancellationToken);
     }
     await base.ConnectionOpenedAsync(connection, eventData, cancellationToken);
 }
@@ -338,31 +333,121 @@ flowchart LR
 * **Outbound:** `WhatsAppClient` handles outbound template notifications and interactive order confirmation messages.
 
 ### Transactional Outbox Background Worker
-`OutboxDispatcherWorker` runs as an ASP.NET Core `BackgroundService`:
-1. Periodically polls the `outbox_events` table for unprocessed events (`WHERE processed_at IS NULL AND available_at <= now()`).
-2. Dispatches notifications (SignalR alerts, WhatsApp confirmation messages).
-3. Marks events as processed or applies exponential backoff on transient failure.
+`OutboxDispatcherWorker` runs as an ASP.NET Core `BackgroundService` using `IServiceScopeFactory` to resolve scoped `LedgerDbContext` and `TenantContext` instances:
+1. Periodically polls `outbox_events` every 10 seconds for unprocessed events (`ProcessedAt == null && AvailableAt <= UtcNow && (LockedAt == null || LockedAt < UtcNow - 2m)`).
+2. Sets `TenantContext` per event, acquires an optimistic `LockedAt` lease, and increments `AttemptCount`.
+3. Dispatches the event and marks `ProcessedAt`, or records `LastError` and schedules a 1-minute retry delay on failure.
 4. Ensures database transactions commit reliably without distributed 2-phase commit overhead.
 
 ---
 
 ## 8. API Endpoints, Webhooks & SignalR Hubs
 
-### Summary of REST Endpoints
+### Standard Headers & Response Envelope
 
-| Area | HTTP Method | Endpoint | Description |
-| :--- | :---: | :--- | :--- |
-| **System** | `GET` | `/api/metadata` | Health, version, environment, and database engine status. |
-| **System** | `GET` | `/health` | ASP.NET Core health check endpoint. |
-| **Catalog** | `GET` | `/api/catalog/products` | Retrieve active products with pricing and UOM details. |
-| **Inventory**| `GET` | `/api/inventory/warehouses` | List active godowns/warehouses. |
-| **Accounts** | `GET` | `/api/accounts` | Query party registers, current balances, and risk tiers. |
-| **Orders** | `GET` | `/api/orders` | Retrieve wholesale sales orders and approval states. |
-| **Invoicing**| `GET` | `/api/invoices` | List dual-series purchase (`00`) and sale (`01`) invoices. |
-| **AI Chat** | `POST` | `/api/aichat/message` | Ingest informal natural language text for intent extraction. |
-| **Webhooks** | `GET` | `/api/webhooks/whatsapp` | Meta Cloud API webhook subscription challenge verification. |
-| **Webhooks** | `POST` | `/api/webhooks/whatsapp` | Inbound WhatsApp messages, voice notes, and delivery receipts. |
-| **SignalR** | `WSS` | `/hubs/ledger` | Live WebSocket hub for ERP stock changes and AI decision logs. |
+* **Required Tenant Header (all tenant-scoped endpoints):** `X-Tenant-Id: <uuid>` (resolved by `TenantResolutionMiddleware` and validated against active `tenants`; invalid/inactive tenants return `401 Unauthorized` with `ApiResponseDto<object>`).
+* **Optional Tracing Header (all endpoints):** `X-Correlation-ID: <string>` (echoed in response headers and Serilog context; defaults to `HttpContext.TraceIdentifier`).
+* **Public Endpoints (no `X-Tenant-Id` required):** `/health`, `/api/metadata`, `/api/webhooks/whatsapp`, and Development-only `/openapi/v1.json`, `/scalar/v1`.
+* **Standard Response Envelope (`ApiResponseDto<T>`):**
+  ```json
+  {
+    "success": true,
+    "message": null,
+    "data": { },
+    "errors": null,
+    "timestamp": "2026-11-28T14:00:00Z"
+  }
+  ```
+
+### Complete REST, Webhook, Hub & Docs Endpoints
+
+> **70 endpoints** across System, Users, Catalog, Inventory & Stock Operations, Accounts & Udhaar Khata Ledger Lifecycle, Orders Lifecycle, Dual-Series Invoicing (`00`/`01`), AI, Webhooks & SignalR.
+
+| # | Area | Method | Endpoint | Headers | Route / Query Params | Request Body (DTO Fields) | Response & Status Codes |
+| :---: | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | **System** | `GET` | `/api/metadata` | Optional `X-Correlation-ID` | — | — | `200 OK`: `ApiResponseDto<object>` (`Application`, `Version`, `Framework`, `Status`, `Environment`, `DatabaseEngine`, `ServerTimeUtc`) |
+| 2 | **System** | `GET` | `/health` | Optional `X-Correlation-ID` | — | — | `200 OK`: `text/plain` (`Healthy`) |
+| 3 | **Docs** *(Dev)* | `GET` | `/openapi/v1.json` | — | — | — | `200 OK`: OpenAPI 3.x JSON specification |
+| 4 | **Docs** *(Dev)* | `GET` | `/scalar/v1` | — | — | — | `200 OK`: Scalar interactive API documentation UI |
+| | | | | | | | |
+| 5 | **Users** | `GET` | `/api/users` | `X-Tenant-Id` *(required)* | Query: `role` (`string?`), `isActive` (`bool?`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<UserDto>>` (`Id`, `TenantId`, `UserCode`, `FullName`, `Email`, `Role`, `IsActive`, `HasPassword`, `CreatedAt`)<br>`400` / `401`: failure |
+| 6 | **Users** | `GET` | `/api/users/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserDto>`<br>`404 Not Found` / `401`: failure |
+| 7 | **Users** | `POST` | `/api/users` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateUserDto`: `UserCode`, `FullName`, `Email`, `Role` (`Owner`\|`Admin`\|`Manager`\|`Operator`\|`Viewer`), `Password?`, `IsActive` | `201 Created` (`Location: /api/users/{id}`): `ApiResponseDto<UserDto>`<br>`400` / `409 Conflict` / `401`: failure |
+| 8 | **Users** | `PUT` | `/api/users/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateUserDto`: `UserCode`, `FullName`, `Email`, `Role`, `Password?`, `IsActive` | `200 OK`: `ApiResponseDto<UserDto>`<br>`404` / `409` / `400` / `401`: failure |
+| 9 | **Users** | `DELETE` | `/api/users/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserDto>` (deactivated, `IsActive=false`)<br>`404` / `400`/`409` (FK constraint) / `401`: failure |
+| | | | | | | | |
+| 10 | **Catalog — Products** | `GET` | `/api/catalog/products` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<ProductDto>>` (`Id`, `ProductCode`, `Name`, `CategoryId`, `CategoryName`, `BaseUnitId`, `BaseUnitCode`, `DefaultSalesPrice`, `DefaultPurchasePrice`, `MinimumStock`, `IsActive`)<br>`400` / `401`: failure |
+| 11 | **Catalog — Products** | `GET` | `/api/catalog/products/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<ProductDto>`<br>`404` / `401`: failure |
+| 12 | **Catalog — Products** | `POST` | `/api/catalog/products` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateProductDto`: `ProductCode`, `Name`, `CategoryId?`, `BaseUnitId`, `SecondaryUnitId?`, `PackSize`, `Barcode?`, `DefaultPurchasePrice`, `DefaultSalesPrice`, `MinimumStock`, `IsService`, `IsActive`, `AttributesJson?` | `201 Created`: `ApiResponseDto<ProductDto>`<br>`400` / `409` / `401`: failure |
+| 13 | **Catalog — Products** | `PUT` | `/api/catalog/products/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateProductDto`: `ProductCode`, `Name`, `CategoryId?`, `BaseUnitId`, `SecondaryUnitId?`, `PackSize`, `Barcode?`, `DefaultPurchasePrice`, `DefaultSalesPrice`, `MinimumStock`, `IsService`, `IsActive`, `AttributesJson?` | `200 OK`: `ApiResponseDto<ProductDto>`<br>`404` / `409` / `400` / `401`: failure |
+| 14 | **Catalog — Products** | `DELETE` | `/api/catalog/products/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<ProductDto>` (soft-deleted: `IsDeleted=true`, `IsActive=false`)<br>`404` / `401`: failure |
+| | | | | | | | |
+| 15 | **Catalog — Categories** | `GET` | `/api/catalog/categories` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<CategoryDto>>` (`Id`, `Name`, `Description`, `IsActive`)<br>`400` / `401`: failure |
+| 16 | **Catalog — Categories** | `GET` | `/api/catalog/categories/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<CategoryDto>`<br>`404` / `401`: failure |
+| 17 | **Catalog — Categories** | `POST` | `/api/catalog/categories` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateCategoryDto`: `Name`, `Description?`, `IsActive` | `201 Created`: `ApiResponseDto<CategoryDto>`<br>`400` / `409` / `401`: failure |
+| 18 | **Catalog — Categories** | `PUT` | `/api/catalog/categories/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateCategoryDto`: `Name`, `Description?`, `IsActive` | `200 OK`: `ApiResponseDto<CategoryDto>`<br>`404` / `409` / `400` / `401`: failure |
+| 19 | **Catalog — Categories** | `DELETE` | `/api/catalog/categories/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<CategoryDto>` (deactivated)<br>`404` / `401`: failure |
+| | | | | | | | |
+| 20 | **Catalog — UOM** | `GET` | `/api/catalog/uom` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<UnitOfMeasureDto>>` (`Id`, `UnitCode`, `Name`, `AllowFractional`)<br>`400` / `401`: failure |
+| 21 | **Catalog — UOM** | `GET` | `/api/catalog/uom/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UnitOfMeasureDto>`<br>`404` / `401`: failure |
+| 22 | **Catalog — UOM** | `POST` | `/api/catalog/uom` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateUnitOfMeasureDto`: `UnitCode`, `Name`, `AllowFractional`, `AliasesJson?`, `IsActive` | `201 Created`: `ApiResponseDto<UnitOfMeasureDto>`<br>`400` / `409` / `401`: failure |
+| 23 | **Catalog — UOM** | `PUT` | `/api/catalog/uom/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateUnitOfMeasureDto`: `UnitCode`, `Name`, `AllowFractional`, `AliasesJson?`, `IsActive` | `200 OK`: `ApiResponseDto<UnitOfMeasureDto>`<br>`404` / `409` / `400` / `401`: failure |
+| 24 | **Catalog — UOM** | `DELETE` | `/api/catalog/uom/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UnitOfMeasureDto>` (deactivated)<br>`404` / `401`: failure |
+| | | | | | | | |
+| 25 | **Inventory — Warehouses** | `GET` | `/api/inventory/warehouses` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<WarehouseDto>>` (`Id`, `WarehouseCode`, `Name`, `Address`, `IsActive`)<br>`400` / `401`: failure |
+| 26 | **Inventory — Warehouses** | `GET` | `/api/inventory/warehouses/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<WarehouseDto>`<br>`404` / `401`: failure |
+| 27 | **Inventory — Warehouses** | `POST` | `/api/inventory/warehouses` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateWarehouseDto`: `WarehouseCode`, `Name`, `Address?`, `IsActive` | `201 Created`: `ApiResponseDto<WarehouseDto>`<br>`400` / `409` / `401`: failure |
+| 28 | **Inventory — Warehouses** | `PUT` | `/api/inventory/warehouses/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateWarehouseDto`: `WarehouseCode`, `Name`, `Address?`, `IsActive` | `200 OK`: `ApiResponseDto<WarehouseDto>`<br>`404` / `409` / `400` / `401`: failure |
+| 29 | **Inventory — Warehouses** | `DELETE` | `/api/inventory/warehouses/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<WarehouseDto>` (deactivated)<br>`404` / `401`: failure |
+| | | | | | | | |
+| 30 | **Inventory — Stock** | `GET` | `/api/inventory/stock` | `X-Tenant-Id` *(required)* | Query: `warehouseId` (`Guid?`, optional) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<StockItemDto>>` (`Id`, `WarehouseId`, `WarehouseName`, `ProductId`, `ProductCode`, `ProductName`, `QuantityOnHand`, `QuantityReserved`)<br>`400` / `401`: failure |
+| | | | | | | | |
+| 31 | **Inventory — Batches** | `GET` | `/api/inventory/batches` | `X-Tenant-Id` *(required)* | Query: `productId` (`Guid`), `warehouseId` (`Guid`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<StockBatchDto>>` (`Id`, `WarehouseId`, `ProductId`, `BatchCode`, `UnitCost`, `QuantityOnHand`, `QuantityReserved`, `QuantityAvailable`, `ExpiresAt`)<br>`400` / `401`: failure |
+| 32 | **Inventory — Batches** | `GET` | `/api/inventory/batches/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<StockBatchDto>`<br>`404` / `401`: failure |
+| 33 | **Inventory — Batches** | `POST` | `/api/inventory/batches` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateStockBatchDto`: `WarehouseId`, `ProductId`, `BatchCode`, `UnitCost`, `QuantityOnHand`, `ManufacturedAt?`, `ExpiresAt?` | `201 Created`: `ApiResponseDto<StockBatchDto>`<br>`400` / `409` / `401`: failure |
+| 34 | **Inventory — Batches** | `PUT` | `/api/inventory/batches/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateStockBatchDto`: `UnitCost`, `ManufacturedAt?`, `ExpiresAt?` | `200 OK`: `ApiResponseDto<StockBatchDto>`<br>`404` / `400` / `401`: failure |
+| | | | | | | | |
+| 35 | **Inventory — Movements** | `GET` | `/api/inventory/movements` | `X-Tenant-Id` *(required)* | Query: `productId` (`Guid?`), `warehouseId` (`Guid?`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<StockMovementDto>>` (`Id`, `WarehouseId`, `ProductId`, `BatchId`, `MovementType`, `QuantityDelta`, `UnitCost`, `ReferenceType`, `ReferenceId`, `Notes`, `CreatedAt`)<br>`400` / `401`: failure |
+| 36 | **Inventory — Movements** | `POST` | `/api/inventory/movements` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `RecordStockMovementDto`: `WarehouseId`, `ProductId`, `BatchId`, `MovementType` (`PURCHASE`\|`SALE`\|`ADJUSTMENT`\|`TRANSFER_IN`\|`TRANSFER_OUT`\|`DAMAGE_EXPIRY`\|`SALES_RETURN`\|`PURCHASE_RETURN`), `QuantityDelta`, `UnitCost`, `ReferenceType`, `ReferenceId`, `Notes?` | `201 Created`: `ApiResponseDto<StockMovementDto>` (append-only, no update/delete)<br>`400` / `401`: failure |
+| 37 | **Inventory — Operations** | `POST` | `/api/inventory/adjustments` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `StockAdjustmentDto`: `WarehouseId`, `ProductId`, `BatchId`, `QuantityDelta` (`!= 0`), `IsDamageOrExpiry`, `Notes?` | `201 Created`: `ApiResponseDto<StockMovementDto>` (`ADJUSTMENT` or `DAMAGE_EXPIRY`)<br>`400` / `404` / `409` / `401`: failure |
+| 38 | **Inventory — Operations** | `POST` | `/api/inventory/transfers` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `StockTransferDto`: `SourceWarehouseId`, `DestinationWarehouseId`, `ProductId`, `SourceBatchId`, `Quantity` (`> 0`), `Notes?` | `201 Created`: `ApiResponseDto<StockTransferResultDto>` (`TransferReferenceId`, `SourceBatchId`, `DestinationBatchId`, `QuantityTransferred`, `OutMovement`, `InMovement`)<br>`400` / `404` / `409` / `401`: failure |
+| | | | | | | | |
+| 39 | **Accounts** | `GET` | `/api/accounts` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<AccountDto>>` (`Id`, `AccountCode`, `AccountType`, `Name`, `PhoneNo`, `MobileNo`, `CurrentBalance`, `CreditLimit`, `RiskTier`, `IsActive`)<br>`400` / `401`: failure |
+| 40 | **Accounts** | `GET` | `/api/accounts/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<AccountDto>`<br>`404` / `401`: failure |
+| 41 | **Accounts** | `POST` | `/api/accounts` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateAccountDto`: `AccountCode`, `AccountType` (`CUSTOMER`\|`SUPPLIER`\|`BANK`\|`CASH`\|`EXPENSE`\|`TRANSPORTER`\|`INVESTOR`), `SubCategory?`, `Name`, `CnicNo?`, `PhoneNo?`, `MobileNo?`, `WhatsAppWamidRef?`, `Email?`, `NtnNo?`, `StrnNo?`, `IbanNo?`, `BankAccountNo?`, `ContactPerson?`, `CpContactNo?`, `Address?`, `BusinessAddress?`, `Remarks?`, `OpeningBalance`, `OpeningBalanceType?`, `CreditLimit`, `RiskTier` (`LOW`\|`MEDIUM`\|`HIGH`\|`CRITICAL`), `IsActive`, `MetadataJson?` | `201 Created`: `ApiResponseDto<AccountDto>`<br>`400` / `409` / `401`: failure |
+| 42 | **Accounts** | `PUT` | `/api/accounts/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateAccountDto`: `AccountCode`, `AccountType`, `SubCategory?`, `Name`, `CnicNo?`, `PhoneNo?`, `MobileNo?`, `WhatsAppWamidRef?`, `Email?`, `NtnNo?`, `StrnNo?`, `IbanNo?`, `BankAccountNo?`, `ContactPerson?`, `CpContactNo?`, `Address?`, `BusinessAddress?`, `Remarks?`, `CreditLimit`, `RiskTier`, `IsActive`, `MetadataJson?` *(never overwrites `CurrentBalance`/`ReservedCredit`)* | `200 OK`: `ApiResponseDto<AccountDto>`<br>`404` / `409` / `400` / `401`: failure |
+| 43 | **Accounts** | `DELETE` | `/api/accounts/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<AccountDto>` (soft-deleted: `IsDeleted=true`, `IsActive=false`)<br>`404` / `401`: failure |
+| 44 | **Accounts — Ledger** | `GET` | `/api/accounts/{id}/ledger` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<LedgerEntryDto>>` (`Id`, `AccountId`, `OrderId`, `InvoiceId`, `EntryType`, `Amount`, `RunningBalance`, `Notes`, `CreatedAt`)<br>`400` / `401`: failure |
+| 45 | **Accounts — Ledger** | `POST` | `/api/accounts/{id}/ledger` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `PostLedgerEntryDto`: `EntryType` (`DEBIT`\|`CREDIT`), `Amount` (`> 0`), `OrderId?`, `InvoiceId?`, `Notes?`, `IdempotencyKey?`, `EnforceCreditLimit`, `AutoAllocateFifo` | `201 Created`: `ApiResponseDto<LedgerPostingResultDto>` (`Entry`, `AccountCurrentBalance`, `Allocations[]`, `UnallocatedCreditAmount`)<br>`400` / `404` / `409` / `401`: failure |
+| 46 | **Accounts — Ledger** | `POST` | `/api/accounts/{id}/ledger/{entryId}/reverse` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`), `entryId` (`Guid`) | `ReverseLedgerEntryDto?`: `Notes?`, `IdempotencyKey?` | `201 Created`: `ApiResponseDto<LedgerPostingResultDto>` (single counter-entry via `reverses_entry_id`)<br>`400` / `404` / `409` / `401`: failure |
+| 47 | **Accounts — Ledger** | `POST` | `/api/accounts/{id}/ledger/allocate` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `AllocatePaymentDto`: `CreditEntryId` (`Guid`) | `200 OK`: `ApiResponseDto<FifoAllocationResultDto>` (`CreditEntryId`, `TotalAllocated`, `RemainingUnallocated`, `Allocations[]`)<br>`400` / `404` / `401`: failure |
+| 48 | **Accounts — Ledger** | `GET` | `/api/accounts/{id}/ledger/allocations` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<PaymentAllocationDto>>` (`Id`, `AccountId`, `DebitEntryId`, `CreditEntryId`, `Amount`, `CreatedAt`)<br>`400` / `401`: failure |
+| | | | | | | | |
+| 49 | **Orders** | `GET` | `/api/orders` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<OrderDto>>` (`Id`, `OrderCode`, `AccountId`, `OrderStatus`, `PaymentTerms`, `TotalAmount`, `UpfrontPaidAmount`, `AiConfidenceScore`, `RequiresApproval`, `ApprovalReason`, `CreatedAt`)<br>`400` / `401`: failure |
+| 50 | **Orders** | `GET` | `/api/orders/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<OrderDto>`<br>`404` / `401`: failure |
+| 51 | **Orders** | `GET` | `/api/orders/{id}/reservations` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<StockReservationDto>>` (`ReservedQuantity`, `ReleasedQuantity`, `CommittedQuantity`, `OpenReservedQuantity`, `Status`)<br>`404` / `401`: failure |
+| 52 | **Orders** | `POST` | `/api/orders` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateOrderDto`: `AccountId`, `PaymentTerms`, `UpfrontPaidAmount`, `AiConfidenceScore?`, `IdempotencyKey?`, `RawIntentSummary?`, `ExecutionMetadataJson?`, `Items[]` (`ProductId`, `WarehouseId`, `BatchId?`, `OrderedUnitId`, `OrderedQuantity`, `OrderedUnitPrice`) | `201 Created` (`Location: /api/orders/{id}`): `ApiResponseDto<OrderLifecycleResultDto>` (`Order`, `CreditExposure`, `Reservations[]`)<br>`400` / `404` / `409` / `401`: failure |
+| 53 | **Orders** | `PUT` | `/api/orders/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdatePendingOrderDto`: `PaymentTerms`, `UpfrontPaidAmount`, `AiConfidenceScore?`, `RawIntentSummary?`, `ExecutionMetadataJson?`, `Items[]` | `200 OK`: `ApiResponseDto<OrderLifecycleResultDto>` *(only `PENDING_APPROVAL` orders)*<br>`400` / `404` / `409` / `401`: failure |
+| 54 | **Orders** | `POST` | `/api/orders/{id}/approve` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `ApproveOrderDto?`: `ApprovedBy?`, `Notes?` | `200 OK`: `ApiResponseDto<OrderLifecycleResultDto>` (`PENDING_APPROVAL` -> `VALIDATED` + FEFO reservations + `reserved_credit`)<br>`400` / `404` / `409` / `401`: failure |
+| 55 | **Orders** | `POST` | `/api/orders/{id}/reject` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `RejectOrderDto?`: `Reason?` | `200 OK`: `ApiResponseDto<OrderLifecycleResultDto>` (`PENDING_APPROVAL` -> `REJECTED`)<br>`404` / `409` / `401`: failure |
+| 56 | **Orders** | `POST` | `/api/orders/{id}/cancel` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `CancelOrderDto?`: `Reason?` | `200 OK`: `ApiResponseDto<OrderLifecycleResultDto>` (releases open `stock_reservations` & `reserved_credit`, -> `CANCELLED`)<br>`404` / `409` / `401`: failure |
+| 57 | **Orders** | `DELETE` | `/api/orders/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<object>` *(only unreserved `PENDING_APPROVAL`/`REJECTED`/`CANCELLED` with no linked invoices/ledger)*<br>`404` / `409` / `401`: failure |
+| | | | | | | | |
+| 58 | **Invoicing** | `GET` | `/api/invoices` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<InvoiceDto>>` (`Id`, `InvoiceType`, `VoucherSeries`, `InvoiceNumber`, `OrderId`, `AccountId`, `InvoiceStatus`, `SubtotalAmount`, `DiscountAmount`, `TaxAmount`, `GrandTotal`, `AmountPaid`, `BalanceDue`, `DueDate`, `IssuedAt`)<br>`400` / `401`: failure |
+| 59 | **Invoicing** | `GET` | `/api/invoices/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<InvoiceDto>`<br>`404` / `401`: failure |
+| 60 | **Invoicing** | `POST` | `/api/invoices` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateInvoiceDto`: `InvoiceType` (`Purchase`\|`Sale`), `InvoiceNumber`, `OrderId?`, `AccountId`, `WarehouseId?`, `TransporterAccountId?`, `BiltyNumber?`, `DiscountAmount`, `InitialPaymentAmount`, `DueDate?`, `IdempotencyKey?`, `Notes?`, `Items[]` (`ProductId`, `WarehouseId`, `BatchId?`, `BatchCode?`, `ManufacturedAt?`, `ExpiresAt?`, `UnitId`, `Quantity`, `UnitPrice`, `DiscountAmount`, `TaxRate`), `Charges[]` (`ChargeType`, `ChargeDirection`, `AccountingTreatment`, `PayableAccountId?`, `Amount`, `Notes?`) | `201 Created` (`Location: /api/invoices/{id}`): `ApiResponseDto<InvoiceLifecycleResultDto>` (`Invoice`, `AccountCurrentBalance`, `InvoiceLedgerEntry`, `PaymentLedgerEntry`)<br>`400` / `404` / `409` / `401`: failure |
+| 61 | **Invoicing** | `POST` | `/api/invoices/from-order/{orderId}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `orderId` (`Guid`) | `IssueInvoiceFromOrderDto?`: `InvoiceNumber?`, `TransporterAccountId?`, `BiltyNumber?`, `DiscountAmount`, `PaymentAmount?`, `DueDate?`, `IdempotencyKey?`, `Notes?`, `Charges[]` | `201 Created`: `ApiResponseDto<InvoiceLifecycleResultDto>` (commits `stock_reservations`, -> `COMMITTED`, posts `DEBIT`)<br>`400` / `404` / `409` / `401`: failure |
+| 62 | **Invoicing** | `PUT` | `/api/invoices/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateDraftInvoiceDto`: `TransporterAccountId?`, `BiltyNumber?`, `DiscountAmount`, `DueDate?`, `Notes?` | `200 OK`: `ApiResponseDto<InvoiceDto>` *(only `DRAFT` invoices; `409 Conflict` for `ISSUED`/`PARTIALLY_PAID`/`PAID`/`VOID`)*<br>`400` / `404` / `409` / `401`: failure |
+| 63 | **Invoicing** | `DELETE` | `/api/invoices/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<object>` *(only `DRAFT` with zero ledger/stock effects; `409 Conflict` otherwise)*<br>`404` / `409` / `401`: failure |
+| 64 | **Invoicing** | `POST` | `/api/invoices/{id}/payments` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `RecordInvoicePaymentDto`: `Amount` (`> 0`), `Notes?`, `IdempotencyKey?` | `200 OK`: `ApiResponseDto<InvoiceLifecycleResultDto>` (updates `AmountPaid`/`InvoiceStatus`, posts ledger + `LedgerAllocation`)<br>`400` / `404` / `409` / `401`: failure |
+| 65 | **Invoicing** | `POST` | `/api/invoices/{id}/return` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `RecordInvoiceReturnDto`: `Notes?`, `IdempotencyKey?`, `Items[]` (`InvoiceItemId`, `Quantity`) | `200 OK`: `ApiResponseDto<InvoiceReturnResultDto>` (`Invoice`, `ReturnTotal`, `AccountCurrentBalance`, `ReturnLedgerEntry`)<br>`400` / `404` / `409` / `401`: failure |
+| 66 | **Invoicing** | `POST` | `/api/invoices/{id}/void` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `VoidInvoiceDto?`: `Reason?`, `IdempotencyKey?` | `200 OK`: `ApiResponseDto<InvoiceLifecycleResultDto>` (reverses ledger via `reverses_entry_id`, restores/deducts stock, -> `VOID`)<br>`400` / `404` / `409` / `401`: failure |
+| | | | | | | | |
+| 67 | **AI Chat** | `POST` | `/api/aichat/message` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `string` (JSON string message body) | `200 OK`: `ApiResponseDto<NormalizedIntentDto>` (`IntentType`, `ConfidenceScore`, `CustomerIdentifier`, `Items[]`, `Parameters`, `RawText`)<br>`400` / `401`: failure *(currently stubbed)* |
+| | | | | | | | |
+| 68 | **Webhooks** | `GET` | `/api/webhooks/whatsapp` | — *(public)* | Query: `hub.mode`, `hub.verify_token`, `hub.challenge` | — | `200 OK`: `challenge` string (if `hub.mode=subscribe` & non-empty token)<br>`403 Forbidden`: otherwise |
+| 69 | **Webhooks** | `POST` | `/api/webhooks/whatsapp` | — *(public; Meta HMAC signature header)* | — | `object` (Meta Cloud API webhook JSON payload) | `200 OK`: empty body *(currently stubbed)* |
+| 70 | **SignalR** | `WSS` | `/hubs/ledger` | `X-Tenant-Id` (optional) | — | WebSocket / SignalR messages | Real-time ERP stock & AI decision trace events |
 
 ### Interactive Documentation
 * **Scalar Interactive UI:** `http://localhost:5284/scalar/v1` (or `https://localhost:7274/scalar/v1`)
