@@ -312,6 +312,7 @@ LedgerAI/                                           # Root Repository Directory 
         │       │   ├── AccountDto.cs               # Party account DTO with balances and risk tier
         │       │   ├── CreateUpdateAccountDto.cs   # Party account create/update DTOs
         │       │   ├── LedgerEntryDto.cs           # Khata ledger entry DTO
+        │       │   ├── LedgerLifecycleDto.cs       # Ledger posting, reversal & FIFO allocation DTOs
         │       │   └── PaymentAllocationDto.cs     # FIFO debit/credit allocation matching DTO
         │       ├── Orders/
         │       │   ├── OrderDto.cs                 # Order view DTO with approval flags and status
@@ -365,7 +366,9 @@ LedgerAI/                                           # Root Repository Directory 
         │   └── Operations/
         │       ├── InboundMessage.cs               # WhatsApp/PWA inbound message ingress record entity
         │       ├── OutboxEvent.cs                  # Transactional Outbox pattern event entity
-        │       └── AuditLog.cs                     # Database-enforced immutable audit log entity
+        │       ├── AuditLog.cs                     # Database-enforced immutable audit log entity
+        │       ├── ILedgerLifecycleService.cs      # Append-only ledger & FIFO allocation lifecycle contract
+        │       └── LedgerLifecycleService.cs       # Atomic Khata posting, counter-entry reversal & FIFO allocator
         │
         ├── AI/                                     # Multi-Agent AI Orchestration, Pipelines & Observability
         │   ├── Agents/
@@ -401,7 +404,7 @@ LedgerAI/                                           # Root Repository Directory 
             │   ├── UsersController.cs              # Tenant-scoped user CRUD & deactivation endpoints
             │   ├── CatalogController.cs            # Products, categories & UOM full CRUD endpoints
             │   ├── InventoryController.cs          # Warehouses, stock, FEFO batches & append-only movements endpoints
-            │   ├── AccountsController.cs           # Party registers, CRUD, credit limits & Khata endpoints
+            │   ├── AccountsController.cs           # Party registers, CRUD, Khata ledger lifecycle & FIFO allocation endpoints
             │   ├── OrdersController.cs             # Order lifecycle management endpoints
             │   ├── InvoicesController.cs           # Dual-series voucher generation & billing endpoints
             │   └── AiChatController.cs             # Interactive natural language chat endpoint
@@ -871,7 +874,7 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
 
 7. **Verify Running Endpoints:**
    * **System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
-   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 46 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, and append-only stock movements) with required headers and DTOs.
+   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 56 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, append-only stock movements, and Udhaar Khata ledger lifecycle & FIFO payment allocation) with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
    * **OpenAPI Specification:** `http://localhost:5284/openapi/v1.json`

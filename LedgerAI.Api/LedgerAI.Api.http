@@ -266,3 +266,83 @@ DELETE {{LedgerAI.Api_HostAddress}}/api/accounts/00000000-0000-0000-0000-0000000
 Accept: application/json
 X-Tenant-Id: {{MasterTenantId}}
 X-Correlation-ID: {{$guid}}
+
+###
+# Part 1: Udhaar Khata Ledger Lifecycle & FIFO Payment Allocation (Master Tenant: MASTER-PKR | Account: CUST-001)
+# First fetch CUST-001 ID from GET /api/accounts and set @Cust001AccountId below.
+@Cust001AccountId = 00000000-0000-0000-0000-000000000000
+
+# 1. Post a DEBIT ledger entry for CUST-001 (increases receivable: +amount)
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "entryType": "DEBIT",
+  "amount": 15000.0000,
+  "notes": "Manual Udhaar Khata debit charge for CUST-001",
+  "idempotencyKey": "khata-debit-{{$guid}}",
+  "enforceCreditLimit": true,
+  "autoAllocateFifo": false
+}
+
+###
+
+# 2. Post a CREDIT payment entry for CUST-001 with automatic FIFO allocation
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "entryType": "CREDIT",
+  "amount": 12000.0000,
+  "notes": "Cash recovery from CUST-001 (FIFO auto-allocated)",
+  "idempotencyKey": "khata-credit-{{$guid}}",
+  "autoAllocateFifo": true
+}
+
+###
+
+# 3. Manually trigger FIFO allocation for an existing unallocated CREDIT entry
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger/allocate
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "creditEntryId": "00000000-0000-0000-0000-000000000000"
+}
+
+###
+
+# 4. Reverse an unallocated ledger entry (single counter-entry via reverses_entry_id)
+POST {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger/00000000-0000-0000-0000-000000000000/reverse
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "notes": "Correction reversal for erroneous entry",
+  "idempotencyKey": "khata-rev-{{$guid}}"
+}
+
+###
+
+# 5. List ledger entries and FIFO allocations for CUST-001
+GET {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/accounts/{{Cust001AccountId}}/ledger/allocations
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using LedgerAI.Api.Data.Dtos.Accounts;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Modules.Accounts;
+using LedgerAI.Api.Modules.Operations;
 
 namespace LedgerAI.Api.Controllers;
 
@@ -10,11 +11,16 @@ namespace LedgerAI.Api.Controllers;
 public class AccountsController : ControllerBase
 {
     private readonly IAccountService _accountService;
+    private readonly ILedgerLifecycleService _ledgerLifecycleService;
     private readonly ILogger<AccountsController> _logger;
 
-    public AccountsController(IAccountService accountService, ILogger<AccountsController> logger)
+    public AccountsController(
+        IAccountService accountService,
+        ILedgerLifecycleService ledgerLifecycleService,
+        ILogger<AccountsController> logger)
     {
         _accountService = accountService;
+        _ledgerLifecycleService = ledgerLifecycleService;
         _logger = logger;
     }
 
@@ -141,6 +147,60 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<AccountDto>.Ok(MapToDto(result.Value), "Account soft-deleted."));
     }
 
+    [HttpPost("{id:guid}/ledger")]
+    public async Task<ActionResult<ApiResponseDto<LedgerPostingResultDto>>> PostLedgerEntry(
+        Guid id,
+        [FromBody] PostLedgerEntryDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _ledgerLifecycleService.PostEntryAsync(id, dto, GetCurrentUserId(), cancellationToken);
+        if (result.IsFailure)
+            return MapFailure<LedgerPostingResultDto>(result.Error!);
+
+        var mapped = MapToDto(result.Value);
+        return Created($"/api/accounts/{id}/ledger", ApiResponseDto<LedgerPostingResultDto>.Ok(mapped));
+    }
+
+    [HttpPost("{id:guid}/ledger/{entryId:guid}/reverse")]
+    public async Task<ActionResult<ApiResponseDto<LedgerPostingResultDto>>> ReverseLedgerEntry(
+        Guid id,
+        Guid entryId,
+        [FromBody] ReverseLedgerEntryDto? dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _ledgerLifecycleService.ReverseEntryAsync(id, entryId, dto, GetCurrentUserId(), cancellationToken);
+        if (result.IsFailure)
+            return MapFailure<LedgerPostingResultDto>(result.Error!);
+
+        return Created($"/api/accounts/{id}/ledger", ApiResponseDto<LedgerPostingResultDto>.Ok(MapToDto(result.Value), "Ledger entry reversed."));
+    }
+
+    [HttpPost("{id:guid}/ledger/allocate")]
+    public async Task<ActionResult<ApiResponseDto<FifoAllocationResultDto>>> AllocatePaymentFifo(
+        Guid id,
+        [FromBody] AllocatePaymentDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _ledgerLifecycleService.AllocatePaymentFifoAsync(id, dto.CreditEntryId, GetCurrentUserId(), cancellationToken);
+        if (result.IsFailure)
+            return MapFailure<FifoAllocationResultDto>(result.Error!);
+
+        return Ok(ApiResponseDto<FifoAllocationResultDto>.Ok(MapToDto(result.Value)));
+    }
+
+    [HttpGet("{id:guid}/ledger/allocations")]
+    public async Task<ActionResult<ApiResponseDto<IReadOnlyList<PaymentAllocationDto>>>> GetLedgerAllocations(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _ledgerLifecycleService.GetAllocationsAsync(id, cancellationToken);
+        if (result.IsFailure)
+            return BadRequest(ApiResponseDto<IReadOnlyList<PaymentAllocationDto>>.Fail(result.Error!));
+
+        var mapped = result.Value.Select(MapToDto).ToList();
+        return Ok(ApiResponseDto<IReadOnlyList<PaymentAllocationDto>>.Ok(mapped));
+    }
+
     private Guid? GetCurrentUserId()
     {
         var claim = User.FindFirst("user_id")?.Value ?? User.FindFirst("sub")?.Value;
@@ -153,6 +213,9 @@ public class AccountsController : ControllerBase
             return NotFound(ApiResponseDto<T>.Fail(error));
 
         if (error.Contains("already exists", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("already been reversed", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("already has payment allocations", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("Duplicate", StringComparison.OrdinalIgnoreCase) ||
             error.Contains("constraint", StringComparison.OrdinalIgnoreCase))
             return Conflict(ApiResponseDto<T>.Fail(error));
 
@@ -184,5 +247,31 @@ public class AccountsController : ControllerBase
         RunningBalance = entry.RunningBalance,
         Notes = entry.Notes,
         CreatedAt = entry.CreatedAt
+    };
+
+    private static PaymentAllocationDto MapToDto(LedgerAllocation allocation) => new()
+    {
+        Id = allocation.Id,
+        AccountId = allocation.AccountId,
+        DebitEntryId = allocation.DebitEntryId,
+        CreditEntryId = allocation.CreditEntryId,
+        Amount = allocation.Amount,
+        CreatedAt = allocation.CreatedAt
+    };
+
+    private static LedgerPostingResultDto MapToDto(LedgerPostingResult result) => new()
+    {
+        Entry = MapToDto(result.Entry),
+        AccountCurrentBalance = result.AccountCurrentBalance,
+        Allocations = result.Allocations.Select(MapToDto).ToList(),
+        UnallocatedCreditAmount = result.UnallocatedCreditAmount
+    };
+
+    private static FifoAllocationResultDto MapToDto(FifoAllocationResult result) => new()
+    {
+        CreditEntryId = result.CreditEntryId,
+        TotalAllocated = result.TotalAllocated,
+        RemainingUnallocated = result.RemainingUnallocated,
+        Allocations = result.Allocations.Select(MapToDto).ToList()
     };
 }
