@@ -307,7 +307,8 @@ LedgerAI/                                           # Root Repository Directory 
         │       │   ├── WarehouseDto.cs             # Warehouse information DTO
         │       │   ├── StockBatchDto.cs            # Batch stock DTO with FEFO expiry & availability
         │       │   ├── StockMovementDto.cs         # Inventory movement ledger audit DTO
-        │       │   └── CreateUpdateInventoryDto.cs # Warehouse, batch & stock movement input DTOs
+        │       │   ├── CreateUpdateInventoryDto.cs # Warehouse, batch & stock movement input DTOs
+        │       │   └── StockOperationsDto.cs       # Stock adjustment & inter-warehouse transfer DTOs
         │       ├── Accounts/
         │       │   ├── AccountDto.cs               # Party account DTO with balances and risk tier
         │       │   ├── CreateUpdateAccountDto.cs   # Party account create/update DTOs
@@ -316,10 +317,12 @@ LedgerAI/                                           # Root Repository Directory 
         │       │   └── PaymentAllocationDto.cs     # FIFO debit/credit allocation matching DTO
         │       ├── Orders/
         │       │   ├── OrderDto.cs                 # Order view DTO with approval flags and status
-        │       │   └── CreateOrderDto.cs           # Order creation input DTO with line items
+        │       │   ├── CreateOrderDto.cs           # Order creation input DTO with line items
+        │       │   └── OrderLifecycleDto.cs        # Pending edit, approve, reject, cancel & reservation DTOs
         │       ├── Invoicing/
         │       │   ├── InvoiceDto.cs               # Invoice summary DTO with voucher series & balance due
-        │       │   └── CreateInvoiceDto.cs         # Invoice generation DTO with line items and charges
+        │       │   ├── CreateInvoiceDto.cs         # Invoice generation DTO with line items and charges
+        │       │   └── InvoiceLifecycleDto.cs      # From-order, payment, return, void & draft update DTOs
         │       └── AI/
         │           ├── NormalizedIntentDto.cs      # Structured JSON representation of extracted intent
         │           └── AiDecisionLogDto.cs         # Telemetry event DTO for live pipeline observability
@@ -368,7 +371,13 @@ LedgerAI/                                           # Root Repository Directory 
         │       ├── OutboxEvent.cs                  # Transactional Outbox pattern event entity
         │       ├── AuditLog.cs                     # Database-enforced immutable audit log entity
         │       ├── ILedgerLifecycleService.cs      # Append-only ledger & FIFO allocation lifecycle contract
-        │       └── LedgerLifecycleService.cs       # Atomic Khata posting, counter-entry reversal & FIFO allocator
+        │       ├── LedgerLifecycleService.cs       # Atomic Khata posting, counter-entry reversal & FIFO allocator
+        │       ├── IOrderLifecycleService.cs       # Order routing, FEFO reservation & approval lifecycle contract
+        │       ├── OrderLifecycleService.cs        # Order creation/edit/approve/reject/cancel/delete orchestrator
+        │       ├── IInvoiceLifecycleService.cs     # Dual-series invoicing, payments, returns & void contract
+        │       ├── InvoiceLifecycleService.cs      # 00 Purchase / 01 Sale, WAC, payments, returns & void orchestrator
+        │       ├── IStockOperationsService.cs      # Stock adjustment & inter-warehouse transfer contract
+        │       └── StockOperationsService.cs       # Atomic stock adjustments & TRANSFER_OUT/TRANSFER_IN service
         │
         ├── AI/                                     # Multi-Agent AI Orchestration, Pipelines & Observability
         │   ├── Agents/
@@ -403,10 +412,10 @@ LedgerAI/                                           # Root Repository Directory 
             │   ├── SystemMetadataController.cs     # Working health, version & environment metadata endpoint
             │   ├── UsersController.cs              # Tenant-scoped user CRUD & deactivation endpoints
             │   ├── CatalogController.cs            # Products, categories & UOM full CRUD endpoints
-            │   ├── InventoryController.cs          # Warehouses, stock, FEFO batches & append-only movements endpoints
+            │   ├── InventoryController.cs          # Warehouses, stock, FEFO batches, movements, adjustments & transfers endpoints
             │   ├── AccountsController.cs           # Party registers, CRUD, Khata ledger lifecycle & FIFO allocation endpoints
-            │   ├── OrdersController.cs             # Order lifecycle management endpoints
-            │   ├── InvoicesController.cs           # Dual-series voucher generation & billing endpoints
+            │   ├── OrdersController.cs             # Order CRUD, approval routing, FEFO reservations & cancel endpoints
+            │   ├── InvoicesController.cs           # Dual-series 00/01 invoicing, payments, returns, void & draft endpoints
             │   └── AiChatController.cs             # Interactive natural language chat endpoint
             ├── Webhooks/
             │   └── WhatsAppWebhookController.cs    # Meta webhook handshake & inbound payload ingress
@@ -874,7 +883,7 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
 
 7. **Verify Running Endpoints:**
    * **System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
-   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 56 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, append-only stock movements, and Udhaar Khata ledger lifecycle & FIFO payment allocation) with required headers and DTOs.
+   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 70 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, stock adjustments/transfers, Udhaar Khata ledger lifecycle & FIFO allocation, Orders lifecycle & FEFO reservations, and Dual-Series 00/01 Invoicing, payments, returns & void) with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
    * **OpenAPI Specification:** `http://localhost:5284/openapi/v1.json`
