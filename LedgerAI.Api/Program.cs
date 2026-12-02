@@ -19,6 +19,7 @@ using LedgerAI.Api.Core.Middleware;
 using LedgerAI.Api.Modules.Catalog;
 using LedgerAI.Api.Modules.Inventory;
 using LedgerAI.Api.Modules.Invoicing;
+using LedgerAI.Api.Modules.Operations;
 using LedgerAI.Api.Modules.Orders;
 using LedgerAI.Api.Modules.TenantAdmin;
 using Serilog;
@@ -64,8 +65,12 @@ builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.AddScoped<ILedgerLifecycleService, LedgerLifecycleService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IOrderLifecycleService, OrderLifecycleService>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
+builder.Services.AddScoped<IInvoiceLifecycleService, InvoiceLifecycleService>();
+builder.Services.AddScoped<IStockOperationsService, StockOperationsService>();
 
 // 5. AI Multi-Agent & Orchestration Stubs
 builder.Services.AddScoped<IntentExtractorAgent>();

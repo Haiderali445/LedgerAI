@@ -3,6 +3,7 @@ using LedgerAI.Api.Core.Enums;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Data.Dtos.Inventory;
 using LedgerAI.Api.Modules.Inventory;
+using LedgerAI.Api.Modules.Operations;
 
 namespace LedgerAI.Api.Controllers;
 
@@ -11,11 +12,16 @@ namespace LedgerAI.Api.Controllers;
 public class InventoryController : ControllerBase
 {
     private readonly IInventoryService _inventoryService;
+    private readonly IStockOperationsService _stockOperationsService;
     private readonly ILogger<InventoryController> _logger;
 
-    public InventoryController(IInventoryService inventoryService, ILogger<InventoryController> logger)
+    public InventoryController(
+        IInventoryService inventoryService,
+        IStockOperationsService stockOperationsService,
+        ILogger<InventoryController> logger)
     {
         _inventoryService = inventoryService;
+        _stockOperationsService = stockOperationsService;
         _logger = logger;
     }
 
@@ -212,12 +218,45 @@ public class InventoryController : ControllerBase
         return Created($"/api/inventory/movements/{mapped.Id}", ApiResponseDto<StockMovementDto>.Ok(mapped));
     }
 
+    [HttpPost("adjustments")]
+    public async Task<ActionResult<ApiResponseDto<StockMovementDto>>> AdjustStock(
+        [FromBody] StockAdjustmentDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _stockOperationsService.AdjustStockAsync(dto, GetCurrentUserId(), cancellationToken);
+        if (result.IsFailure)
+            return MapFailure<StockMovementDto>(result.Error!);
+
+        var mapped = MapToDto(result.Value);
+        return Created($"/api/inventory/movements/{mapped.Id}", ApiResponseDto<StockMovementDto>.Ok(mapped, "Stock adjustment recorded."));
+    }
+
+    [HttpPost("transfers")]
+    public async Task<ActionResult<ApiResponseDto<StockTransferResultDto>>> TransferStock(
+        [FromBody] StockTransferDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _stockOperationsService.TransferStockAsync(dto, GetCurrentUserId(), cancellationToken);
+        if (result.IsFailure)
+            return MapFailure<StockTransferResultDto>(result.Error!);
+
+        return Created("/api/inventory/movements", ApiResponseDto<StockTransferResultDto>.Ok(MapToDto(result.Value), "Stock transfer completed."));
+    }
+
+    private Guid? GetCurrentUserId()
+    {
+        var claim = User.FindFirst("user_id")?.Value ?? User.FindFirst("sub")?.Value;
+        return Guid.TryParse(claim, out var userId) && userId != Guid.Empty ? userId : null;
+    }
+
     private ActionResult<ApiResponseDto<T>> MapFailure<T>(string error)
     {
         if (error.Contains("not found", StringComparison.OrdinalIgnoreCase))
             return NotFound(ApiResponseDto<T>.Fail(error));
 
         if (error.Contains("already exists", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("Insufficient", StringComparison.OrdinalIgnoreCase) ||
+            error.Contains("QuantityReserved", StringComparison.OrdinalIgnoreCase) ||
             error.Contains("constraint", StringComparison.OrdinalIgnoreCase))
             return Conflict(ApiResponseDto<T>.Fail(error));
 
@@ -257,6 +296,16 @@ public class InventoryController : ControllerBase
         ReferenceType = movement.ReferenceType,
         ReferenceId = movement.ReferenceId,
         CreatedAt = movement.CreatedAt
+    };
+
+    private static StockTransferResultDto MapToDto(StockTransferResult result) => new()
+    {
+        TransferReferenceId = result.TransferReferenceId,
+        SourceBatchId = result.SourceBatchId,
+        DestinationBatchId = result.DestinationBatchId,
+        QuantityTransferred = result.QuantityTransferred,
+        OutMovement = MapToDto(result.OutMovement),
+        InMovement = MapToDto(result.InMovement)
     };
 
     private static string FormatMovementType(StockMovementType movementType) => movementType switch

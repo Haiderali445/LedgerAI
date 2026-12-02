@@ -94,7 +94,13 @@ public class AccountService : IAccountService
             account.AccountCode = normalizedCode;
             account.Name = account.Name.Trim();
             account.IsDeleted = false;
-            account.CurrentBalance = account.OpeningBalance;
+            var roundedOpening = Math.Round(Math.Abs(account.OpeningBalance), 4, MidpointRounding.AwayFromZero);
+            var normalizedBalanceType = string.IsNullOrWhiteSpace(account.OpeningBalanceType)
+                ? null
+                : account.OpeningBalanceType.Trim().ToUpperInvariant();
+            account.OpeningBalance = roundedOpening;
+            account.OpeningBalanceType = normalizedBalanceType;
+            account.CurrentBalance = normalizedBalanceType == "CR" ? -roundedOpening : roundedOpening;
             account.ReservedCredit = 0m;
 
             await _context.Accounts.AddAsync(account, cancellationToken);
