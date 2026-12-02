@@ -48,6 +48,12 @@
    - [7.10 CPM (Critical Path Method)](#710-cpm-critical-path-method)
    - [7.11 Network Path](#711-network-path)
    - [7.12 Organization Chart](#712-organization-chart)
+   - [7.13 Critical Paths](#713-critical-paths)
+   - [Second Critical Path](#second-critical-path)
+   - [First Critical Path](#first-critical-path)
+   - [Data Model Diagram](#data-model-diagram)
+   - [Domain Model Diagram](#domain-model-diagram)
+   - [Component-Level Design Pseudocode](#component-level-design-pseudocode)
 
 ---
 
@@ -1857,3 +1863,470 @@ flowchart TB
 
 **Walkthrough:**  
 This organization chart reflects the official FYP governance and task-delegation matrix from [`PROPOSL _final_ledgerai.pdf`](Docs/Pdfs/PROPOSL%20_final_ledgerai.pdf) and [`LedgerAI_Team_Execution_Plan.pdf`](Docs/Pdfs/LedgerAI_Team_Execution_Plan.pdf) (24 tasks led/co-owned by Haider Ali, 16 by Ibtisam Kashif, 9 by Fazina Mukhtar, plus 9 joint contract/QA/defense gates under Prof. Muhammad Tauqeer ul Amin).
+
+### 7.13 Critical Paths
+
+The project has two critical paths. Both have a duration of **192 days** and converge at task `7.1`; each then continues through `7.2`, `8.2`, and `8.3`.
+
+1. **Frontend path:** `1.1 → 1.2 → 3.1 → 3.2 → 4.1 → 4.2 → 5.1 → 5.2 → 5.3 → 7.1 → 7.2 → 8.2 → 8.3`
+2. **AI/Gateway path:** `1.1 → 2.2 → 3.1 → 3.2 → 4.1 → 4.2 → 6.1 → 6.2 → 6.3 → 6.4 → 7.1 → 7.2 → 8.2 → 8.3`
+
+### Second Critical Path
+
+The second critical path follows the AI/Gateway track and takes **192 days**:
+
+```mermaid
+flowchart LR
+    classDef critical fill:#7f1d1d,stroke:#ef4444,stroke-width:2px,color:#ffffff;
+
+    START((START)):::critical
+    T11["1.1 Elicit B2B Rules\n10d"]:::critical
+    T22["2.2 5-Tier Architecture Specs\n10d"]:::critical
+    T31["3.1 .NET 9 Clean Core\n20d"]:::critical
+    T32["3.2 IMS Web API\n26d"]:::critical
+    T41["4.1 Integration & Demo\n10d"]:::critical
+    T42["4.2 FYP-I Docs & Defense\n11d"]:::critical
+    T61["6.1 WhatsApp Cloud API Gateway\n10d"]:::critical
+    T62["6.2 Whisper STT Pipeline\n14d"]:::critical
+    T63["6.3 Semantic Kernel & Groq Agent\n13d"]:::critical
+    T64["6.4 SignalR Hub\n8d"]:::critical
+    T71["7.1 RLS Security Verification\n12d"]:::critical
+    T72["7.2 Stress Testing & Bug Fixes\n12d"]:::critical
+    T82["8.2 Final Thesis Report\n20d"]:::critical
+    T83["8.3 Final Defense Preparation\n16d"]:::critical
+    FINISH((FINISH)):::critical
+
+    START --> T11 --> T22 --> T31 --> T32 --> T41 --> T42
+    T42 --> T61 --> T62 --> T63 --> T64 --> T71 --> T72 --> T82 --> T83 --> FINISH
+```
+
+### First Critical Path
+
+The first critical path follows the frontend track and takes **192 days**:
+
+```mermaid
+flowchart LR
+    classDef critical fill:#7f1d1d,stroke:#ef4444,stroke-width:2px,color:#ffffff;
+
+    START((START)):::critical
+    T11["1.1 Elicit B2B Rules\n10d"]:::critical
+    T12["1.2 DTO & Swagger Contracts\n10d"]:::critical
+    T31["3.1 .NET 9 Clean Core\n20d"]:::critical
+    T32["3.2 IMS Web API\n26d"]:::critical
+    T41["4.1 Integration & Demo\n10d"]:::critical
+    T42["4.2 FYP-I Docs & Defense\n11d"]:::critical
+    T51["5.1 React PWA Setup\n15d"]:::critical
+    T52["5.2 Chat & MediaRecorder UI\n18d"]:::critical
+    T53["5.3 State & Dashboard Wiring\n12d"]:::critical
+    T71["7.1 RLS Security Verification\n12d"]:::critical
+    T72["7.2 Stress Testing & Bug Fixes\n12d"]:::critical
+    T82["8.2 Final Thesis Report\n20d"]:::critical
+    T83["8.3 Final Defense Preparation\n16d"]:::critical
+    FINISH((FINISH)):::critical
+
+    START --> T11 --> T12 --> T31 --> T32 --> T41 --> T42
+    T42 --> T51 --> T52 --> T53 --> T71 --> T72 --> T82 --> T83 --> FINISH
+```
+
+### Data Model Diagram
+
+This logical overview groups the 21 tables in [`LedgerAI_Schema_v2.sql`](Docs/Schemas/LedgerAI_Schema_v2.sql) by domain and shows their principal relationships. All tenant-owned records are scoped by `tenant_id` and protected by PostgreSQL `FORCE ROW LEVEL SECURITY`; the detailed columns and composite foreign keys are shown in the ERDs above.
+
+```mermaid
+flowchart LR
+    subgraph identity["Tenant & Identity"]
+        TENANTS["tenants"]
+        USERS["users"]
+    end
+
+    subgraph catalog["Catalog"]
+        CATEGORIES["categories"]
+        UOM["units_of_measure"]
+        PRODUCTS["products"]
+        WAREHOUSES["warehouses"]
+    end
+
+    subgraph inventory["Inventory"]
+        STOCK_ITEMS["stock_items"]
+        STOCK_BATCHES["stock_batches"]
+        STOCK_MOVEMENTS["stock_movements"]
+        STOCK_RESERVATIONS["stock_reservations"]
+    end
+
+    subgraph commerce["Accounts & Orders"]
+        ACCOUNTS["accounts"]
+        ORDERS["orders"]
+        ORDER_ITEMS["order_items"]
+    end
+
+    subgraph finance["Invoicing & Ledger"]
+        INVOICES["invoices"]
+        INVOICE_ITEMS["invoice_items"]
+        INVOICE_CHARGES["invoice_charges"]
+        LEDGER_ENTRIES["ledger_entries"]
+        LEDGER_ALLOCATIONS["ledger_allocations"]
+    end
+
+    subgraph operations["Messaging & Operations"]
+        INBOUND_MESSAGES["inbound_messages"]
+        OUTBOX_EVENTS["outbox_events"]
+        AUDIT_LOGS["audit_logs"]
+    end
+
+    TENANTS --> USERS
+    TENANTS --> CATEGORIES
+    TENANTS --> UOM
+    TENANTS --> PRODUCTS
+    TENANTS --> WAREHOUSES
+    TENANTS --> ACCOUNTS
+    TENANTS --> INBOUND_MESSAGES
+    TENANTS --> OUTBOX_EVENTS
+    TENANTS --> AUDIT_LOGS
+
+    CATEGORIES --> PRODUCTS
+    UOM --> PRODUCTS
+    PRODUCTS --> STOCK_ITEMS
+    WAREHOUSES --> STOCK_ITEMS
+    PRODUCTS --> STOCK_BATCHES
+    WAREHOUSES --> STOCK_BATCHES
+    STOCK_BATCHES -->|"batch movements"| STOCK_MOVEMENTS
+    STOCK_BATCHES -.->|"trigger-maintained aggregate"| STOCK_ITEMS
+    USERS --> STOCK_MOVEMENTS
+
+    ACCOUNTS --> ORDERS
+    USERS --> ORDERS
+    ORDERS --> ORDER_ITEMS
+    PRODUCTS --> ORDER_ITEMS
+    WAREHOUSES --> ORDER_ITEMS
+    UOM --> ORDER_ITEMS
+    STOCK_BATCHES --> ORDER_ITEMS
+    ORDER_ITEMS --> STOCK_RESERVATIONS
+    STOCK_BATCHES --> STOCK_RESERVATIONS
+
+    ORDERS --> INVOICES
+    ACCOUNTS --> INVOICES
+    WAREHOUSES --> INVOICES
+    INVOICES --> INVOICE_ITEMS
+    ORDER_ITEMS --> INVOICE_ITEMS
+    PRODUCTS --> INVOICE_ITEMS
+    WAREHOUSES --> INVOICE_ITEMS
+    UOM --> INVOICE_ITEMS
+    STOCK_BATCHES --> INVOICE_ITEMS
+    INVOICES --> INVOICE_CHARGES
+    ACCOUNTS --> INVOICE_CHARGES
+
+    ACCOUNTS --> LEDGER_ENTRIES
+    ORDERS --> LEDGER_ENTRIES
+    INVOICES --> LEDGER_ENTRIES
+    LEDGER_ENTRIES --> LEDGER_ALLOCATIONS
+    ACCOUNTS --> LEDGER_ALLOCATIONS
+    INBOUND_MESSAGES -->|"matched order (optional)"| ORDERS
+    USERS --> AUDIT_LOGS
+```
+
+### Domain Model Diagram
+
+This conceptual domain model focuses on LedgerAI's business concepts and rules rather than database columns. Tenant-owned concepts share tenant scope; an order coordinates customer demand, approval, and stock/credit reservation, while invoicing and ledger entries record fulfillment and financial settlement.
+
+```mermaid
+classDiagram
+    class Tenant {
+        +BusinessName
+        +CurrencyCode
+    }
+
+    class User {
+        +Role
+        +IsActive
+    }
+
+    class Catalog {
+        <<domain area>>
+    }
+
+    class Category
+    class UnitOfMeasure
+    class Product {
+        +ProductCode
+        +DefaultSalesPrice
+        +WeightedAvgCost
+    }
+
+    class Inventory {
+        <<domain area>>
+    }
+
+    class Warehouse
+    class StockBatch {
+        +BatchCode
+        +ExpiresAt
+        +QuantityOnHand
+        +QuantityReserved
+    }
+    class StockItem {
+        +QuantityOnHand
+        +QuantityReserved
+    }
+    class StockReservation {
+        +ReservedQuantity
+        +Status
+    }
+    class StockMovement {
+        +MovementType
+        +QuantityDelta
+    }
+
+    class Account {
+        +AccountType
+        +CurrentBalance
+        +CreditLimit
+        +RiskTier
+    }
+
+    class Order {
+        +OrderStatus
+        +PaymentTerms
+        +RequiresApproval
+        +TotalAmount
+    }
+    class OrderItem {
+        +OrderedQuantity
+        +OrderedUnitPrice
+        +BaseQuantity
+    }
+
+    class Invoice {
+        +InvoiceType
+        +VoucherSeries
+        +InvoiceStatus
+        +GrandTotal
+        +BalanceDue
+    }
+    class InvoiceItem
+    class InvoiceCharge {
+        +ChargeType
+        +AccountingTreatment
+        +Amount
+    }
+
+    class LedgerEntry {
+        +EntryType
+        +Amount
+        +RunningBalance
+    }
+    class LedgerAllocation {
+        +Amount
+    }
+
+    class InboundMessage {
+        +Channel
+        +ProcessingStatus
+        +AiConfidenceScore
+    }
+    class OutboxEvent
+    class AuditLog
+
+    class PaymentTerms {
+        <<enumeration>>
+        CASH
+        CREDIT
+        PARTIAL
+    }
+    class OrderStatus {
+        <<enumeration>>
+        PENDING_APPROVAL
+        VALIDATED
+        COMMITTED
+        REJECTED
+        CANCELLED
+    }
+    class InvoiceType {
+        <<enumeration>>
+        PURCHASE
+        SALE
+    }
+
+    Tenant "1" --> "*" User : operates with
+    Tenant "1" --> "*" Product : owns catalog
+    Catalog ..> Category
+    Catalog ..> UnitOfMeasure
+    Catalog ..> Product
+    Category "0..1" --> "*" Product : classifies
+    UnitOfMeasure "1" --> "*" Product : defines base unit
+
+    Inventory ..> Warehouse
+    Inventory ..> StockBatch
+    Inventory ..> StockItem
+    Inventory ..> StockReservation
+    Inventory ..> StockMovement
+    Warehouse "1" --> "*" StockBatch : stores
+    Product "1" --> "*" StockBatch : tracked in batches
+    StockBatch "1" --> "*" StockMovement : movement history
+    StockBatch "1" --> "*" StockReservation : reserved from
+    StockBatch ..> StockItem : updates aggregate stock
+
+    Account "1" --> "*" Order : customer places
+    User "0..1" --> "*" Order : approves
+    Order "1" *-- "*" OrderItem : contains
+    Product "1" --> "*" OrderItem : requested as
+    OrderItem "1" --> "*" StockReservation : fulfilled from
+    Order ..> PaymentTerms
+    Order ..> OrderStatus
+
+    Order "0..1" --> "0..1" Invoice : may be fulfilled by
+    Account "1" --> "*" Invoice : billed party
+    Invoice "1" *-- "*" InvoiceItem : details
+    Invoice "1" *-- "*" InvoiceCharge : applies charges
+    Invoice ..> InvoiceType : PURCHASE or SALE
+    Invoice ..> Account : transporter or payable party
+
+    Account "1" --> "*" LedgerEntry : account history
+    Order "0..1" --> "*" LedgerEntry : may reference
+    Invoice "0..1" --> "*" LedgerEntry : may reference
+    LedgerEntry "1" --> "*" LedgerAllocation : settled by
+    LedgerEntry "0..1" --> "0..1" LedgerEntry : reversal
+
+    InboundMessage "*" --> "0..1" Order : may match
+    Tenant "1" --> "*" OutboxEvent : queues
+    User "0..1" --> "*" AuditLog : actor
+```
+
+**Domain rules represented:** Orders can require a user approval and reserve stock by batch; inventory batches drive the aggregate stock balance. Purchase and sale invoices use voucher series `00` and `01`, respectively, and ledger allocations apply debit/credit settlement entries to an account.
+
+### Component-Level Design Pseudocode
+
+The pseudocode below follows the component boundaries in the system component diagram. Conversational requests pass through the isolated AI/tool layer; direct ERP requests go to deterministic domain services without invoking AI.
+
+```text
+FUNCTION HandleRequest(request):
+    tenantContext = TenantResolutionMiddleware.Resolve(request)
+    IF tenantContext is invalid:
+        RETURN Unauthorized
+
+    connection = OpenDatabaseConnection()
+    TenantRlsInterceptor.SetCurrentTenant(connection, tenantContext.TenantId)
+
+    TRY:
+        IF request is a direct ERP command:
+            RETURN HandleDirectCommand(request, tenantContext)
+
+        RETURN HandleConversationalRequest(request, tenantContext)
+    FINALLY:
+        Close(connection)
+
+
+FUNCTION HandleDirectCommand(request, tenantContext):
+    command = ValidateRequestDto(request)
+    IF command is invalid:
+        RETURN ValidationError
+
+    SWITCH command.Type:
+        CASE "catalog":
+            RETURN CatalogService.Execute(command, tenantContext)
+        CASE "inventory":
+            RETURN InventoryService.Execute(command, tenantContext)
+        CASE "account":
+            RETURN AccountService.Execute(command, tenantContext)
+        CASE "order":
+            RETURN OrderService.Execute(command, tenantContext)
+        CASE "invoice":
+            RETURN InvoiceService.Execute(command, tenantContext)
+        DEFAULT:
+            RETURN UnsupportedCommand
+
+
+FUNCTION HandleConversationalRequest(request, tenantContext):
+    IF request.Source is WhatsApp:
+        IF NOT WebhookSignatureVerifier.IsValid(request):
+            RETURN Unauthorized
+
+        IF InboundMessageStore.HasWamid(request.Wamid):
+            RETURN AcceptedDuplicate
+
+    IF request contains audio:
+        text = WhisperSTT.Transcribe(request.Audio)
+        IF transcription failed:
+            InboundMessageStore.RecordFailure(request, tenantContext)
+            RETURN TranscriptionError
+    ELSE:
+        text = request.Text
+
+    message = InboundMessageStore.RecordReceived(request, text, tenantContext)
+    sanitizedText = TextSanitizerPipeline.Sanitize(text)
+    IF sanitizedText is empty:
+        InboundMessageStore.MarkIgnored(message)
+        RETURN InvalidMessage
+
+    intent = LlmFailoverRouter.Execute(
+        primary = Groq,
+        fallback = HuggingFace,
+        operation = IntentExtractorAgent.Extract(sanitizedText)
+    )
+    IF all configured providers fail:
+        InboundMessageStore.MarkFailed(message)
+        RETURN IntentExtractionError
+
+    validatedIntent = IntentValidationPipeline.ValidateAndResolve(
+        intent,
+        CatalogService,
+        AccountService,
+        tenantContext
+    )
+    IF validatedIntent is invalid:
+        InboundMessageStore.MarkFailed(message)
+        RETURN ValidationError
+
+    proposal = SupervisorAgent.CreateProposal(validatedIntent)
+    result = OrderTools.CreateOrderProposal(proposal, tenantContext)
+    InboundMessageStore.MarkProcessed(message, result.OrderId)
+    RETURN result
+
+
+FUNCTION OrderService.CreateOrderProposal(proposal, tenantContext):
+    BEGIN UnitOfWork transaction
+    TRY:
+        account = AccountService.GetForTenant(proposal.AccountId, tenantContext)
+        items = CatalogService.ResolveItems(proposal.Items, tenantContext)
+        confidenceIsSufficient = proposal.Confidence >= 0.85
+        creditIsAvailable = AccountService.CheckCreditExposure(account, proposal.Total)
+
+        IF confidenceIsSufficient AND creditIsAvailable:
+            orderStatus = VALIDATED
+            reservations = InventoryService.ReserveFefoBatches(items)
+            AccountService.ReserveCredit(account, proposal.Total)
+        ELSE:
+            orderStatus = PENDING_APPROVAL
+            reservations = empty
+
+        order = BuildOrder(
+            proposal,
+            items,
+            reservations,
+            orderStatus,
+            tenantContext
+        )
+        Repository.Add(order)
+        Repository.Add(OutboxEvent.ForOrderCreated(order))
+        UnitOfWork.SaveChanges()
+        UnitOfWork.Commit()
+        RETURN Success(order)
+    CATCH error:
+        UnitOfWork.Rollback()
+        LogAndSurface(error)
+        RETURN Failure(error)
+
+
+BACKGROUND WORKER OutboxDispatcherWorker:
+    FOR EACH event IN OutboxStore.GetAvailableEvents():
+        IF NOT OutboxStore.TryLock(event):
+            CONTINUE
+
+        TRY:
+            LedgerHub.Publish(event)
+            WhatsAppClient.SendIfRequired(event)
+            OutboxStore.MarkProcessed(event)
+        CATCH deliveryError:
+            OutboxStore.RecordFailureAndScheduleRetry(event, deliveryError)
+```
+
+The AI components only produce validated proposals and call typed tools; domain services perform business checks and database mutations. `UnitOfWork`, tenant-scoped RLS, and PostgreSQL atomic functions protect persistence and concurrent stock/credit operations.
