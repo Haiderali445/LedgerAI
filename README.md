@@ -924,6 +924,9 @@ LedgerAI includes root [`vercel.json`](vercel.json) and [`vercel.yaml`](vercel.y
 * **Environment:** Docker (`ASPNETCORE_ENVIRONMENT=Production`, binds Kestrel to Render's `PORT`)
 * **Health Check Path:** `/health`
 * **Production Logging:** `Microsoft.EntityFrameworkCore.Database.Command` is set to `Warning` in `appsettings.Production.json`, and `OutboxDispatcherWorker` uses a 60-second fallback interval with post-commit wake-up signaling.
+* **External Keep-Alive Jobs (No GitHub Actions / Extra Code):**
+  * **UptimeRobot (`GET /health` every 5 minutes):** Keeps `https://ledgerai-api-mc15.onrender.com` awake and avoids Render cold starts without touching the database.
+  * **cron-job.org (`GET /api/catalog/products` every 5th day with `X-Tenant-Id: 11111111-1111-4111-8111-111111111111`):** Runs a lightweight read query against Supabase so the free-tier database stays active across quiet weeks.
 
 ---
 

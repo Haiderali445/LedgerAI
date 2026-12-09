@@ -574,6 +574,12 @@ open http://localhost:5284/scalar/v1
 
 When sending requests from Scalar, include `X-Tenant-Id: 11111111-1111-4111-8111-111111111111` in the request headers (and optionally an `X-Correlation-ID`). The same tenant header is included in the repository's `LedgerAI.Api.http` requests.
 
+### External Keep-Alive & Uptime Jobs (Render + Supabase Free Tier)
+Two lightweight external jobs keep the production Render container and Supabase PostgreSQL instance warm without any GitHub Actions workflow or extra backend code:
+
+* **Job 1 — UptimeRobot (`GET /health` every 5 minutes):** Pings `https://ledgerai-api-mc15.onrender.com/health` to keep the Render container awake and avoid cold starts without touching the database.
+* **Job 2 — cron-job.org (`GET /api/catalog/products` every 5th day):** Sends a lightweight read query to `https://ledgerai-api-mc15.onrender.com/api/catalog/products` with header `X-Tenant-Id: 11111111-1111-4111-8111-111111111111` so the free-tier Supabase database stays active across quiet weeks.
+
 ---
 
 ## License
