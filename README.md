@@ -884,7 +884,8 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
    ```
 
 7. **Verify Running Endpoints:**
-   * **System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
+   * **Live Production Metadata (Render):** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
+   * **Local System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
    * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 70 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, stock adjustments/transfers, Udhaar Khata ledger lifecycle & FIFO allocation, Orders lifecycle & FEFO reservations, and Dual-Series 00/01 Invoicing, payments, returns & void) with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
@@ -917,6 +918,8 @@ LedgerAI includes root [`vercel.json`](vercel.json) and [`vercel.yaml`](vercel.y
 ### Option C: Render Backend Deployment (Docker)
 `LedgerAI.Api` includes a multi-stage .NET 9 [`Dockerfile`](LedgerAI.Api/Dockerfile), [`.dockerignore`](LedgerAI.Api/.dockerignore), and [`appsettings.Production.json`](LedgerAI.Api/appsettings.Production.json) for Render Web Services with native GitHub auto-deploy:
 
+* **Live API Base URL:** `https://ledgerai-api-mc15.onrender.com`
+* **Live Metadata Endpoint:** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
 * **Root Directory:** `LedgerAI.Api`
 * **Environment:** Docker (`ASPNETCORE_ENVIRONMENT=Production`, binds Kestrel to Render's `PORT`)
 * **Health Check Path:** `/health`

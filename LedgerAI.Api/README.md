@@ -452,9 +452,12 @@ flowchart LR
 | 69 | **Webhooks** | `POST` | `/api/webhooks/whatsapp` | — *(public; Meta HMAC signature header)* | — | `object` (Meta Cloud API webhook JSON payload) | `200 OK`: empty body *(currently stubbed)* |
 | 70 | **SignalR** | `WSS` | `/hubs/ledger` | `X-Tenant-Id` (optional) | — | WebSocket / SignalR messages | Real-time ERP stock & AI decision trace events |
 
-### Interactive Documentation
-* **Scalar Interactive UI:** `http://localhost:5284/scalar/v1` (or `https://localhost:7274/scalar/v1`)
-* **OpenAPI 3.x Document:** `http://localhost:5284/openapi/v1.json`
+### Interactive Documentation & Live Deployment
+* **Live Production API (Render):** `https://ledgerai-api-mc15.onrender.com`
+* **Live Metadata Endpoint:** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
+* **Live Health Probe:** `https://ledgerai-api-mc15.onrender.com/health`
+* **Scalar Interactive UI (Local Dev):** `http://localhost:5284/scalar/v1` (or `https://localhost:7274/scalar/v1`)
+* **OpenAPI 3.x Document (Local Dev):** `http://localhost:5284/openapi/v1.json`
 
 ---
 
@@ -550,10 +553,13 @@ Enable local seed data with `appsettings.Development.json`:
 Starting the API in Development runs the idempotent `DbSeeder` when enabled: it creates the `MASTER-PKR` tenant and core users, then interlinks categories, UOMs, products, warehouses, stock batches/movements, accounts, orders/items/reservations, invoices/items/charges, ledger entries/allocations, inbound messages, outbox events, and audit records. Seeded `created_by`, `issued_by`, and audit `user_id` fields use the Master Owner's actual seeded ID. Runtime endpoints currently do not resolve an authenticated current user, so actor IDs for future write endpoints should be derived from authenticated identity rather than trusted from request data. `app.current_tenant` is set before tenant-scoped writes and must be set for manual seed/administrative inserts too.
 
 ### Verification Endpoints
-Once running, verify the backend via curl or browser:
+Once running (or against the live Render deployment), verify the backend via curl or browser:
 
 ```bash
-# 1. System Metadata Check
+# 0. Live Production Metadata Check (Render)
+curl.exe -s https://ledgerai-api-mc15.onrender.com/api/metadata
+
+# 1. Local System Metadata Check
 curl.exe -s -H "X-Tenant-Id: 11111111-1111-4111-8111-111111111111" -H "X-Correlation-ID: dev-master-metadata" http://localhost:5284/api/metadata
 
 # 2. ASP.NET Core Health Probe
