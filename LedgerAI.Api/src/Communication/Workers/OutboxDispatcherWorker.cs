@@ -10,31 +10,39 @@ public class OutboxDispatcherWorker : BackgroundService
     private const int BatchSize = 20;
     private const int MaxAttempts = 5;
     private const int MaxErrorLength = 1000;
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan RetryBackoff = TimeSpan.FromMinutes(1);
     private static readonly Guid WorkerTenantId = Guid.Parse("11111111-1111-4111-8111-111111111111");
 
     private readonly IServiceScopeFactory _serviceScopeFactory;
+    private readonly IOutboxWakeupSignal _wakeupSignal;
     private readonly ILogger<OutboxDispatcherWorker> _logger;
 
     public OutboxDispatcherWorker(
         IServiceScopeFactory serviceScopeFactory,
+        IOutboxWakeupSignal wakeupSignal,
         ILogger<OutboxDispatcherWorker> logger)
     {
         _serviceScopeFactory = serviceScopeFactory;
+        _wakeupSignal = wakeupSignal;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("OutboxDispatcherWorker started");
+        _logger.LogInformation("OutboxDispatcherWorker started (fallback interval: {PollSeconds}s)", PollInterval.TotalSeconds);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await ProcessPendingEventsAsync(stoppingToken);
+                int fetchedCount;
+                do
+                {
+                    fetchedCount = await ProcessPendingEventsAsync(stoppingToken);
+                }
+                while (fetchedCount == BatchSize && !stoppingToken.IsCancellationRequested);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -47,7 +55,7 @@ public class OutboxDispatcherWorker : BackgroundService
 
             try
             {
-                await Task.Delay(PollInterval, stoppingToken);
+                await _wakeupSignal.WaitAsync(PollInterval, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -58,7 +66,7 @@ public class OutboxDispatcherWorker : BackgroundService
         _logger.LogInformation("OutboxDispatcherWorker stopped");
     }
 
-    private async Task ProcessPendingEventsAsync(CancellationToken stoppingToken)
+    private async Task<int> ProcessPendingEventsAsync(CancellationToken stoppingToken)
     {
         using var scope = _serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
@@ -80,7 +88,7 @@ public class OutboxDispatcherWorker : BackgroundService
 
         if (pendingEvents.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var processedCount = 0;
@@ -96,6 +104,7 @@ public class OutboxDispatcherWorker : BackgroundService
         }
 
         _logger.LogDebug("Processed {Count} of {Total} outbox events", processedCount, pendingEvents.Count);
+        return pendingEvents.Count;
     }
 
     private async Task<bool> DispatchSingleEventAsync(

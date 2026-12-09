@@ -286,7 +286,8 @@ LedgerAI/                                           # Root Repository Directory 
         │   ├── UnitOfWork/
         │   │   └── UnitOfWork.cs                   # UnitOfWork managing EF Core transactions
         │   ├── Interceptors/
-        │   │   └── TenantRlsInterceptor.cs         # DbConnectionInterceptor & ISaveChangesInterceptor for PostgreSQL RLS
+        │   │   ├── TenantRlsInterceptor.cs         # DbConnectionInterceptor & ISaveChangesInterceptor for PostgreSQL RLS
+        │   │   └── OutboxCommitInterceptor.cs      # Post-commit DbTransaction/SaveChanges interceptor waking outbox worker
         │   ├── Migrations/                         # EF Core Code-First migration output directory
         │   ├── Seeders/
         │   │   └── DbSeeder.cs                     # Database baseline seeder shell
@@ -405,7 +406,8 @@ LedgerAI/                                           # Root Repository Directory 
         │   │   ├── WhatsAppClient.cs               # Typed HttpClient for Meta WhatsApp Cloud API
         │   │   └── WebhookSignatureVerifier.cs     # HMAC-SHA256 signature verification helper
         │   └── Workers/
-        │       └── OutboxDispatcherWorker.cs       # BackgroundService polling & dispatching pending outbox events
+        │       ├── IOutboxWakeupSignal.cs          # Bounded Channel<bool> signal for on-demand worker wake-up
+        │       └── OutboxDispatcherWorker.cs       # BackgroundService with 60s fallback & post-commit outbox dispatch
         │
         └── Api/                                    # Presentation Layer (Controllers, Webhooks & Hubs)
             ├── Controllers/
@@ -911,6 +913,14 @@ LedgerAI includes root [`vercel.json`](vercel.json) and [`vercel.yaml`](vercel.y
 * **Output Directory:** `LedgerAI.Web/dist`
 * **Install Command:** `npm --prefix LedgerAI.Web install`
 * **Security Headers:** Strict Content Security, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff` are applied automatically.
+
+### Option C: Render Backend Deployment (Docker)
+`LedgerAI.Api` includes a multi-stage .NET 9 [`Dockerfile`](LedgerAI.Api/Dockerfile), [`.dockerignore`](LedgerAI.Api/.dockerignore), and [`appsettings.Production.json`](LedgerAI.Api/appsettings.Production.json) for Render Web Services with native GitHub auto-deploy:
+
+* **Root Directory:** `LedgerAI.Api`
+* **Environment:** Docker (`ASPNETCORE_ENVIRONMENT=Production`, binds Kestrel to Render's `PORT`)
+* **Health Check Path:** `/health`
+* **Production Logging:** `Microsoft.EntityFrameworkCore.Database.Command` is set to `Warning` in `appsettings.Production.json`, and `OutboxDispatcherWorker` uses a 60-second fallback interval with post-commit wake-up signaling.
 
 ---
 

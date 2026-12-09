@@ -123,9 +123,12 @@ All source code lives inside `src/` inside the `LedgerAI.Api` project root:
 LedgerAI.Api/
 ├── LedgerAI.Api.csproj                         # .NET 9 Web API project file
 ├── LedgerAI.Api.sln                            # Visual Studio solution file
+├── Dockerfile                                  # Multi-stage .NET 9 Docker image for Render (binds to PORT)
+├── .dockerignore                               # Excludes bin, obj, logs & dev secrets from Docker builds
 ├── Program.cs                                  # Kestrel bootstrapping, DI container & middleware wiring
 ├── appsettings.json                            # Base configuration templates
 ├── appsettings.Development.json                # Local development settings (ignored by Git)
+├── appsettings.Production.json                 # Production overrides (silences EF Core SQL command noise)
 ├── Properties/
 │   └── launchSettings.json                     # Port 7274 (HTTPS) & Port 5284 (HTTP)
 │
@@ -141,7 +144,7 @@ LedgerAI.Api/
     │   ├── Configurations/                     # Fluent API configuration folder
     │   ├── Repositories/                       # Generic Repository<T> EF Core implementation
     │   ├── UnitOfWork/                         # UnitOfWork.cs managing EF Core ACID transactions
-    │   ├── Interceptors/                       # TenantRlsInterceptor.cs (PostgreSQL RLS connection hook)
+    │   ├── Interceptors/                       # TenantRlsInterceptor.cs, OutboxCommitInterceptor.cs (RLS & post-commit wakeup)
     │   ├── Migrations/                         # EF Core Code-First migration output
     │   ├── Seeders/                            # DbSeeder.cs shell for baseline tenant data
     │   └── Dtos/                               # Strictly decoupled Request/Response contracts
@@ -173,7 +176,7 @@ LedgerAI.Api/
     │
     ├── Communication/                          # External Messaging & Asynchronous Workers
     │   ├── WhatsApp/                           # WhatsAppClient (HttpClient), WebhookSignatureVerifier
-    │   └── Workers/                            # OutboxDispatcherWorker (BackgroundService)
+    │   └── Workers/                            # OutboxDispatcherWorker (BackgroundService), IOutboxWakeupSignal
     │
     └── Api/                                    # Presentation Layer
         ├── Controllers/                        # SystemMetadataController, Users, Catalog, Inventory, Accounts, Orders, Invoices, AiChat
@@ -334,10 +337,10 @@ flowchart LR
 
 ### Transactional Outbox Background Worker
 `OutboxDispatcherWorker` runs as an ASP.NET Core `BackgroundService` using `IServiceScopeFactory` to resolve scoped `LedgerDbContext` and `TenantContext` instances:
-1. Periodically polls `outbox_events` every 10 seconds for unprocessed events (`ProcessedAt == null && AvailableAt <= UtcNow && (LockedAt == null || LockedAt < UtcNow - 2m)`).
+1. Waits on `IOutboxWakeupSignal` (signaled by `OutboxCommitInterceptor` **only after** `SaveChanges` / `TransactionCommitted` completes) with a **60-second fallback interval** (`TimeSpan.FromSeconds(60)`), draining `outbox_events` (`ProcessedAt == null && AttemptCount < 5 && AvailableAt <= UtcNow && (LockedAt == null || LockedAt < UtcNow - 2m)`).
 2. Sets `TenantContext` per event, acquires an optimistic `LockedAt` lease, and increments `AttemptCount`.
 3. Dispatches the event and marks `ProcessedAt`, or records `LastError` and schedules a 1-minute retry delay on failure.
-4. Ensures database transactions commit reliably without distributed 2-phase commit overhead.
+4. Ensures database transactions commit reliably without distributed 2-phase commit overhead or idle SQL polling noise.
 
 ---
 

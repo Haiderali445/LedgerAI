@@ -45,15 +45,18 @@ builder.Services.AddHealthChecks();
 builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantProvider>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantRlsInterceptor>();
+builder.Services.AddSingleton<IOutboxWakeupSignal, OutboxWakeupSignal>();
+builder.Services.AddScoped<OutboxCommitInterceptor>();
 
 // 3. Persistence & Unit of Work
 builder.Services.AddDbContext<LedgerDbContext>((sp, options) =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-    var interceptor = sp.GetRequiredService<TenantRlsInterceptor>();
+    var rlsInterceptor = sp.GetRequiredService<TenantRlsInterceptor>();
+    var outboxCommitInterceptor = sp.GetRequiredService<OutboxCommitInterceptor>();
     options.UseNpgsql(connectionString)
            .UseSnakeCaseNamingConvention()
-           .AddInterceptors(interceptor);
+           .AddInterceptors(rlsInterceptor, outboxCommitInterceptor);
 });
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
