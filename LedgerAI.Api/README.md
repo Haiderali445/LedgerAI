@@ -123,9 +123,12 @@ All source code lives inside `src/` inside the `LedgerAI.Api` project root:
 LedgerAI.Api/
 ├── LedgerAI.Api.csproj                         # .NET 9 Web API project file
 ├── LedgerAI.Api.sln                            # Visual Studio solution file
+├── Dockerfile                                  # Multi-stage .NET 9 Docker image for Render (binds to PORT)
+├── .dockerignore                               # Excludes bin, obj, logs & dev secrets from Docker builds
 ├── Program.cs                                  # Kestrel bootstrapping, DI container & middleware wiring
 ├── appsettings.json                            # Base configuration templates
 ├── appsettings.Development.json                # Local development settings (ignored by Git)
+├── appsettings.Production.json                 # Production overrides (silences EF Core SQL command noise)
 ├── Properties/
 │   └── launchSettings.json                     # Port 7274 (HTTPS) & Port 5284 (HTTP)
 │
@@ -141,7 +144,7 @@ LedgerAI.Api/
     │   ├── Configurations/                     # Fluent API configuration folder
     │   ├── Repositories/                       # Generic Repository<T> EF Core implementation
     │   ├── UnitOfWork/                         # UnitOfWork.cs managing EF Core ACID transactions
-    │   ├── Interceptors/                       # TenantRlsInterceptor.cs (PostgreSQL RLS connection hook)
+    │   ├── Interceptors/                       # TenantRlsInterceptor.cs, OutboxCommitInterceptor.cs (RLS & post-commit wakeup)
     │   ├── Migrations/                         # EF Core Code-First migration output
     │   ├── Seeders/                            # DbSeeder.cs shell for baseline tenant data
     │   └── Dtos/                               # Strictly decoupled Request/Response contracts
@@ -173,7 +176,7 @@ LedgerAI.Api/
     │
     ├── Communication/                          # External Messaging & Asynchronous Workers
     │   ├── WhatsApp/                           # WhatsAppClient (HttpClient), WebhookSignatureVerifier
-    │   └── Workers/                            # OutboxDispatcherWorker (BackgroundService)
+    │   └── Workers/                            # OutboxDispatcherWorker (BackgroundService), IOutboxWakeupSignal
     │
     └── Api/                                    # Presentation Layer
         ├── Controllers/                        # SystemMetadataController, Users, Catalog, Inventory, Accounts, Orders, Invoices, AiChat
@@ -334,10 +337,10 @@ flowchart LR
 
 ### Transactional Outbox Background Worker
 `OutboxDispatcherWorker` runs as an ASP.NET Core `BackgroundService` using `IServiceScopeFactory` to resolve scoped `LedgerDbContext` and `TenantContext` instances:
-1. Periodically polls `outbox_events` every 10 seconds for unprocessed events (`ProcessedAt == null && AvailableAt <= UtcNow && (LockedAt == null || LockedAt < UtcNow - 2m)`).
+1. Waits on `IOutboxWakeupSignal` (signaled by `OutboxCommitInterceptor` **only after** `SaveChanges` / `TransactionCommitted` completes) with a **60-second fallback interval** (`TimeSpan.FromSeconds(60)`), draining `outbox_events` (`ProcessedAt == null && AttemptCount < 5 && AvailableAt <= UtcNow && (LockedAt == null || LockedAt < UtcNow - 2m)`).
 2. Sets `TenantContext` per event, acquires an optimistic `LockedAt` lease, and increments `AttemptCount`.
 3. Dispatches the event and marks `ProcessedAt`, or records `LastError` and schedules a 1-minute retry delay on failure.
-4. Ensures database transactions commit reliably without distributed 2-phase commit overhead.
+4. Ensures database transactions commit reliably without distributed 2-phase commit overhead or idle SQL polling noise.
 
 ---
 
@@ -449,9 +452,12 @@ flowchart LR
 | 69 | **Webhooks** | `POST` | `/api/webhooks/whatsapp` | — *(public; Meta HMAC signature header)* | — | `object` (Meta Cloud API webhook JSON payload) | `200 OK`: empty body *(currently stubbed)* |
 | 70 | **SignalR** | `WSS` | `/hubs/ledger` | `X-Tenant-Id` (optional) | — | WebSocket / SignalR messages | Real-time ERP stock & AI decision trace events |
 
-### Interactive Documentation
-* **Scalar Interactive UI:** `http://localhost:5284/scalar/v1` (or `https://localhost:7274/scalar/v1`)
-* **OpenAPI 3.x Document:** `http://localhost:5284/openapi/v1.json`
+### Interactive Documentation & Live Deployment
+* **Live Production API (Render):** `https://ledgerai-api-mc15.onrender.com`
+* **Live Metadata Endpoint:** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
+* **Live Health Probe:** `https://ledgerai-api-mc15.onrender.com/health`
+* **Scalar Interactive UI (Local Dev):** `http://localhost:5284/scalar/v1` (or `https://localhost:7274/scalar/v1`)
+* **OpenAPI 3.x Document (Local Dev):** `http://localhost:5284/openapi/v1.json`
 
 ---
 
@@ -547,10 +553,13 @@ Enable local seed data with `appsettings.Development.json`:
 Starting the API in Development runs the idempotent `DbSeeder` when enabled: it creates the `MASTER-PKR` tenant and core users, then interlinks categories, UOMs, products, warehouses, stock batches/movements, accounts, orders/items/reservations, invoices/items/charges, ledger entries/allocations, inbound messages, outbox events, and audit records. Seeded `created_by`, `issued_by`, and audit `user_id` fields use the Master Owner's actual seeded ID. Runtime endpoints currently do not resolve an authenticated current user, so actor IDs for future write endpoints should be derived from authenticated identity rather than trusted from request data. `app.current_tenant` is set before tenant-scoped writes and must be set for manual seed/administrative inserts too.
 
 ### Verification Endpoints
-Once running, verify the backend via curl or browser:
+Once running (or against the live Render deployment), verify the backend via curl or browser:
 
 ```bash
-# 1. System Metadata Check
+# 0. Live Production Metadata Check (Render)
+curl.exe -s https://ledgerai-api-mc15.onrender.com/api/metadata
+
+# 1. Local System Metadata Check
 curl.exe -s -H "X-Tenant-Id: 11111111-1111-4111-8111-111111111111" -H "X-Correlation-ID: dev-master-metadata" http://localhost:5284/api/metadata
 
 # 2. ASP.NET Core Health Probe
@@ -564,6 +573,12 @@ open http://localhost:5284/scalar/v1
 ```
 
 When sending requests from Scalar, include `X-Tenant-Id: 11111111-1111-4111-8111-111111111111` in the request headers (and optionally an `X-Correlation-ID`). The same tenant header is included in the repository's `LedgerAI.Api.http` requests.
+
+### External Keep-Alive & Uptime Jobs (Render + Supabase Free Tier)
+Two lightweight external jobs keep the production Render container and Supabase PostgreSQL instance warm without any GitHub Actions workflow or extra backend code:
+
+* **Job 1 — UptimeRobot (`GET /health` every 5 minutes):** Pings `https://ledgerai-api-mc15.onrender.com/health` to keep the Render container awake and avoid cold starts without touching the database.
+* **Job 2 — cron-job.org (`GET /api/catalog/products` every 5th day):** Sends a lightweight read query to `https://ledgerai-api-mc15.onrender.com/api/catalog/products` with header `X-Tenant-Id: 11111111-1111-4111-8111-111111111111` so the free-tier Supabase database stays active across quiet weeks.
 
 ---
 

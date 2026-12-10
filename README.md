@@ -286,7 +286,8 @@ LedgerAI/                                           # Root Repository Directory 
         │   ├── UnitOfWork/
         │   │   └── UnitOfWork.cs                   # UnitOfWork managing EF Core transactions
         │   ├── Interceptors/
-        │   │   └── TenantRlsInterceptor.cs         # DbConnectionInterceptor & ISaveChangesInterceptor for PostgreSQL RLS
+        │   │   ├── TenantRlsInterceptor.cs         # DbConnectionInterceptor & ISaveChangesInterceptor for PostgreSQL RLS
+        │   │   └── OutboxCommitInterceptor.cs      # Post-commit DbTransaction/SaveChanges interceptor waking outbox worker
         │   ├── Migrations/                         # EF Core Code-First migration output directory
         │   ├── Seeders/
         │   │   └── DbSeeder.cs                     # Database baseline seeder shell
@@ -405,7 +406,8 @@ LedgerAI/                                           # Root Repository Directory 
         │   │   ├── WhatsAppClient.cs               # Typed HttpClient for Meta WhatsApp Cloud API
         │   │   └── WebhookSignatureVerifier.cs     # HMAC-SHA256 signature verification helper
         │   └── Workers/
-        │       └── OutboxDispatcherWorker.cs       # BackgroundService polling & dispatching pending outbox events
+        │       ├── IOutboxWakeupSignal.cs          # Bounded Channel<bool> signal for on-demand worker wake-up
+        │       └── OutboxDispatcherWorker.cs       # BackgroundService with 60s fallback & post-commit outbox dispatch
         │
         └── Api/                                    # Presentation Layer (Controllers, Webhooks & Hubs)
             ├── Controllers/
@@ -882,7 +884,8 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
    ```
 
 7. **Verify Running Endpoints:**
-   * **System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
+   * **Live Production Metadata (Render):** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
+   * **Local System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
    * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 70 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, stock adjustments/transfers, Udhaar Khata ledger lifecycle & FIFO allocation, Orders lifecycle & FEFO reservations, and Dual-Series 00/01 Invoicing, payments, returns & void) with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
@@ -911,6 +914,19 @@ LedgerAI includes root [`vercel.json`](vercel.json) and [`vercel.yaml`](vercel.y
 * **Output Directory:** `LedgerAI.Web/dist`
 * **Install Command:** `npm --prefix LedgerAI.Web install`
 * **Security Headers:** Strict Content Security, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff` are applied automatically.
+
+### Option C: Render Backend Deployment (Docker)
+`LedgerAI.Api` includes a multi-stage .NET 9 [`Dockerfile`](LedgerAI.Api/Dockerfile), [`.dockerignore`](LedgerAI.Api/.dockerignore), and [`appsettings.Production.json`](LedgerAI.Api/appsettings.Production.json) for Render Web Services with native GitHub auto-deploy:
+
+* **Live API Base URL:** `https://ledgerai-api-mc15.onrender.com`
+* **Live Metadata Endpoint:** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
+* **Root Directory:** `LedgerAI.Api`
+* **Environment:** Docker (`ASPNETCORE_ENVIRONMENT=Production`, binds Kestrel to Render's `PORT`)
+* **Health Check Path:** `/health`
+* **Production Logging:** `Microsoft.EntityFrameworkCore.Database.Command` is set to `Warning` in `appsettings.Production.json`, and `OutboxDispatcherWorker` uses a 60-second fallback interval with post-commit wake-up signaling.
+* **External Keep-Alive Jobs (No GitHub Actions / Extra Code):**
+  * **UptimeRobot (`GET /health` every 5 minutes):** Keeps `https://ledgerai-api-mc15.onrender.com` awake and avoids Render cold starts without touching the database.
+  * **cron-job.org (`GET /api/catalog/products` every 5th day with `X-Tenant-Id: 11111111-1111-4111-8111-111111111111`):** Runs a lightweight read query against Supabase so the free-tier database stays active across quiet weeks.
 
 ---
 
