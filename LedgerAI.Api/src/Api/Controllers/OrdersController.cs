@@ -26,9 +26,14 @@ public class OrdersController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponseDto<IReadOnlyList<OrderDto>>>> GetOrders(CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponseDto<IReadOnlyList<OrderDto>>>> GetOrders(
+        [FromQuery] Core.Enums.OrderStatus? status,
+        [FromQuery] Guid? accountId,
+        [FromQuery] DateTimeOffset? fromDate,
+        [FromQuery] DateTimeOffset? toDate,
+        CancellationToken cancellationToken)
     {
-        var result = await _orderService.GetOrdersAsync(cancellationToken);
+        var result = await _orderService.GetOrdersAsync(status, accountId, fromDate, toDate, cancellationToken);
         if (result.IsFailure)
             return BadRequest(ApiResponseDto<IReadOnlyList<OrderDto>>.Fail(result.Error!));
 

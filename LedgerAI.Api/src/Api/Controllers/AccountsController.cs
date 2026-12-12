@@ -25,9 +25,12 @@ public class AccountsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponseDto<IReadOnlyList<AccountDto>>>> GetAccounts(CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponseDto<IReadOnlyList<AccountDto>>>> GetAccounts(
+        [FromQuery] Core.Enums.AccountType? accountType,
+        [FromQuery] bool? isActive,
+        CancellationToken cancellationToken)
     {
-        var result = await _accountService.GetAccountsAsync(cancellationToken);
+        var result = await _accountService.GetAccountsAsync(accountType, isActive, cancellationToken);
         if (result.IsFailure)
             return BadRequest(ApiResponseDto<IReadOnlyList<AccountDto>>.Fail(result.Error!));
 

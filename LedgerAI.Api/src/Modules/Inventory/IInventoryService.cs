@@ -1,4 +1,5 @@
 using LedgerAI.Api.Core.Common;
+using LedgerAI.Api.Core.Enums;
 
 namespace LedgerAI.Api.Modules.Inventory;
 
@@ -16,6 +17,12 @@ public interface IInventoryService
     Task<Result<Warehouse>> UpdateWarehouseAsync(Guid id, Warehouse warehouse, CancellationToken cancellationToken = default);
     Task<Result<Warehouse>> DeactivateWarehouseAsync(Guid id, CancellationToken cancellationToken = default);
 
-    Task<Result<IReadOnlyList<StockMovement>>> GetMovementsAsync(Guid? productId = null, Guid? warehouseId = null, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<StockMovement>>> GetMovementsAsync(
+        Guid? productId = null,
+        Guid? warehouseId = null,
+        StockMovementType? movementType = null,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
+        CancellationToken cancellationToken = default);
     Task<Result<StockMovement>> RecordMovementAsync(StockMovement movement, CancellationToken cancellationToken = default);
 }

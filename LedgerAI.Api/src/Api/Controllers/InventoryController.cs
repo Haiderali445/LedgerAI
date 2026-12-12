@@ -182,9 +182,12 @@ public class InventoryController : ControllerBase
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<StockMovementDto>>>> GetMovements(
         [FromQuery] Guid? productId,
         [FromQuery] Guid? warehouseId,
+        [FromQuery] StockMovementType? movementType,
+        [FromQuery] DateTimeOffset? fromDate,
+        [FromQuery] DateTimeOffset? toDate,
         CancellationToken cancellationToken)
     {
-        var result = await _inventoryService.GetMovementsAsync(productId, warehouseId, cancellationToken);
+        var result = await _inventoryService.GetMovementsAsync(productId, warehouseId, movementType, fromDate, toDate, cancellationToken);
         if (result.IsFailure)
             return BadRequest(ApiResponseDto<IReadOnlyList<StockMovementDto>>.Fail(result.Error!));
 

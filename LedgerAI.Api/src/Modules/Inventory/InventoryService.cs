@@ -1,4 +1,5 @@
 using LedgerAI.Api.Core.Common;
+using LedgerAI.Api.Core.Enums;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Data.Context;
 using Microsoft.EntityFrameworkCore;
@@ -370,6 +371,9 @@ public class InventoryService : IInventoryService
     public async Task<Result<IReadOnlyList<StockMovement>>> GetMovementsAsync(
         Guid? productId = null,
         Guid? warehouseId = null,
+        StockMovementType? movementType = null,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
@@ -387,6 +391,15 @@ public class InventoryService : IInventoryService
 
             if (warehouseId.HasValue)
                 query = query.Where(m => m.WarehouseId == warehouseId.Value);
+
+            if (movementType.HasValue)
+                query = query.Where(m => m.MovementType == movementType.Value);
+
+            if (fromDate.HasValue)
+                query = query.Where(m => m.CreatedAt >= fromDate.Value);
+
+            if (toDate.HasValue)
+                query = query.Where(m => m.CreatedAt <= toDate.Value);
 
             var movements = await query
                 .OrderByDescending(m => m.CreatedAt)

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using LedgerAI.Api.AI.Agents;
@@ -41,6 +42,33 @@ builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
+var allowedOrigins = (builder.Configuration.GetSection("CorsSettings:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+    .Where(origin => !string.IsNullOrWhiteSpace(origin))
+    .Select(origin => origin.Trim().TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("LedgerCorsPolicy", policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        }
+    });
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // 2. Multi-Tenant Context & Security
 builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantProvider>(sp => sp.GetRequiredService<TenantContext>());
@@ -74,6 +102,7 @@ builder.Services.AddScoped<IOrderLifecycleService, OrderLifecycleService>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddScoped<IInvoiceLifecycleService, InvoiceLifecycleService>();
 builder.Services.AddScoped<IStockOperationsService, StockOperationsService>();
+builder.Services.AddScoped<IAuditLogWriter, AuditLogWriter>();
 
 // 5. AI Multi-Agent & Orchestration Stubs
 builder.Services.AddScoped<IntentExtractorAgent>();
@@ -92,6 +121,7 @@ builder.Services.AddHostedService<OutboxDispatcherWorker>();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.Use(async (context, next) =>
@@ -130,6 +160,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseCors("LedgerCorsPolicy");
 
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseAuthorization();

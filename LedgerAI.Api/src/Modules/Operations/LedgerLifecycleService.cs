@@ -20,15 +20,18 @@ public class LedgerLifecycleService : ILedgerLifecycleService
 {
     private readonly LedgerDbContext _context;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAuditLogWriter _auditLogWriter;
     private readonly ILogger<LedgerLifecycleService> _logger;
 
     public LedgerLifecycleService(
         LedgerDbContext context,
         ITenantProvider tenantProvider,
+        IAuditLogWriter auditLogWriter,
         ILogger<LedgerLifecycleService> logger)
     {
         _context = context;
         _tenantProvider = tenantProvider;
+        _auditLogWriter = auditLogWriter;
         _logger = logger;
     }
 
@@ -295,6 +298,15 @@ public class LedgerLifecycleService : ILedgerLifecycleService
             };
 
             await _context.LedgerEntries.AddAsync(reversalEntry, cancellationToken);
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "LEDGER_ENTRY_REVERSED",
+                "LedgerEntry",
+                reversalEntry.Id,
+                oldValues: new { OriginalEntryId = original.Id, original.EntryType, original.Amount },
+                newValues: new { ReversalEntryId = reversalEntry.Id, reversalEntry.EntryType, reversalEntry.Amount, RunningBalance = newRunningBalance },
+                userId: createdBy,
+                cancellationToken: cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 

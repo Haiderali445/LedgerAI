@@ -23,7 +23,10 @@ public class AccountService : IAccountService
         _logger = logger;
     }
 
-    public async Task<Result<IReadOnlyList<Account>>> GetAccountsAsync(CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<Account>>> GetAccountsAsync(
+        Core.Enums.AccountType? accountType = null,
+        bool? isActive = null,
+        CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
         if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
@@ -31,9 +34,17 @@ public class AccountService : IAccountService
 
         try
         {
-            var accounts = await _context.Accounts
+            var query = _context.Accounts
                 .AsNoTracking()
-                .Where(a => a.TenantId == tenantId.Value && !a.IsDeleted)
+                .Where(a => a.TenantId == tenantId.Value && !a.IsDeleted);
+
+            if (accountType.HasValue)
+                query = query.Where(a => a.AccountType == accountType.Value);
+
+            if (isActive.HasValue)
+                query = query.Where(a => a.IsActive == isActive.Value);
+
+            var accounts = await query
                 .OrderBy(a => a.Name)
                 .ToListAsync(cancellationToken);
 

@@ -34,6 +34,7 @@ public class RecordInvoiceReturnDto
 {
     public string? Notes { get; set; }
     public string? IdempotencyKey { get; set; }
+    public bool AutoAllocateToInvoice { get; set; } = false;
     public List<ReturnInvoiceItemDto> Items { get; set; } = new();
 }
 

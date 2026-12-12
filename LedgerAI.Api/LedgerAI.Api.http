@@ -707,3 +707,55 @@ DELETE {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-0000000
 Accept: application/json
 X-Tenant-Id: {{MasterTenantId}}
 X-Correlation-ID: {{$guid}}
+
+###
+# Phase 1 Quick Wins & Hardening Verification (Master Tenant: MASTER-PKR)
+
+# 1. CORS Preflight Check for https://ledgerai-ims.vercel.app
+OPTIONS {{LedgerAI.Api_HostAddress}}/api/accounts
+Origin: https://ledgerai-ims.vercel.app
+Access-Control-Request-Method: GET
+Access-Control-Request-Headers: X-Tenant-Id, Content-Type
+
+###
+
+# 2. Lightweight Query Filters (Accounts, Orders, Inventory Movements)
+GET {{LedgerAI.Api_HostAddress}}/api/accounts?accountType=Customer&isActive=true
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/orders?status=PendingApproval
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/inventory/movements?movementType=SalesReturn
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 3. Sales Return with AutoAllocateToInvoice = true (allocates return CREDIT to invoice DEBIT + updates AmountPaid)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000/return
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "notes": "Sales return auto-allocated to unpaid invoice",
+  "idempotencyKey": "inv-ret-auto-{{$guid}}",
+  "autoAllocateToInvoice": true,
+  "items": [
+    {
+      "invoiceItemId": "00000000-0000-0000-0000-000000000000",
+      "quantity": 1.0000
+    }
+  ]
+}

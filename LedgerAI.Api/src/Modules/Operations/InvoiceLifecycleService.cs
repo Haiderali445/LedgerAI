@@ -37,16 +37,43 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
 
     private readonly LedgerDbContext _context;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAuditLogWriter _auditLogWriter;
     private readonly ILogger<InvoiceLifecycleService> _logger;
 
     public InvoiceLifecycleService(
         LedgerDbContext context,
         ITenantProvider tenantProvider,
+        IAuditLogWriter auditLogWriter,
         ILogger<InvoiceLifecycleService> logger)
     {
         _context = context;
         _tenantProvider = tenantProvider;
+        _auditLogWriter = auditLogWriter;
         _logger = logger;
+    }
+
+    public static decimal CalculatePurchaseReturnWac(
+        decimal existingQty,
+        decimal existingWac,
+        decimal returnedQty,
+        decimal returnedTotalValue)
+    {
+        var remainingQty = Round4(existingQty - returnedQty);
+        if (remainingQty <= 0m)
+            return 0m;
+
+        var remainingValue = Round4(Round4(existingQty * existingWac) - returnedTotalValue);
+        return remainingValue <= 0m
+            ? 0m
+            : Round4(remainingValue / remainingQty);
+    }
+
+    public static string ResolveInvoiceStatus(decimal amountPaid, decimal grandTotal)
+    {
+        if (amountPaid <= 0m)
+            return "ISSUED";
+
+        return amountPaid >= grandTotal ? "PAID" : "PARTIALLY_PAID";
     }
 
     public async Task<Result<InvoiceLifecycleResult>> IssueInvoiceAsync(
@@ -182,6 +209,15 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                     return purchaseResult;
                 }
 
+                await _auditLogWriter.WriteAsync(
+                    tenantId.Value,
+                    "INVOICE_ISSUED",
+                    "Invoice",
+                    purchaseResult.Value.Invoice.Id,
+                    newValues: new { VoucherSeries = "00", purchaseResult.Value.Invoice.InvoiceNumber, purchaseResult.Value.Invoice.GrandTotal, purchaseResult.Value.Invoice.InvoiceStatus },
+                    userId: resolvedIssuedBy,
+                    cancellationToken: cancellationToken);
+                await _context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return purchaseResult;
             }
@@ -202,6 +238,15 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                     return saleResult;
                 }
 
+                await _auditLogWriter.WriteAsync(
+                    tenantId.Value,
+                    "INVOICE_ISSUED",
+                    "Invoice",
+                    saleResult.Value.Invoice.Id,
+                    newValues: new { VoucherSeries = "01", saleResult.Value.Invoice.InvoiceNumber, saleResult.Value.Invoice.GrandTotal, saleResult.Value.Invoice.InvoiceStatus, saleResult.Value.Invoice.OrderId },
+                    userId: resolvedIssuedBy,
+                    cancellationToken: cancellationToken);
+                await _context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return saleResult;
             }
@@ -408,8 +453,20 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                 }
             }
 
+            var previousPaid = invoice.AmountPaid;
+            var previousStatus = invoice.InvoiceStatus;
             invoice.AmountPaid = Round4(invoice.AmountPaid + paymentAmount);
             invoice.InvoiceStatus = ResolveInvoiceStatus(invoice.AmountPaid, invoice.GrandTotal);
+
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "INVOICE_PAYMENT_RECORDED",
+                "Invoice",
+                invoice.Id,
+                oldValues: new { AmountPaid = previousPaid, InvoiceStatus = previousStatus },
+                newValues: new { AmountPaid = invoice.AmountPaid, InvoiceStatus = invoice.InvoiceStatus, PaymentAmount = paymentAmount },
+                userId: resolvedActor,
+                cancellationToken: cancellationToken);
 
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -505,6 +562,30 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
             var movements = new List<StockMovement>();
             var isSale = invoice.InvoiceType == InvoiceType.Sale;
 
+            Dictionary<Guid, decimal>? preReturnStockByProduct = null;
+            Dictionary<Guid, Product>? trackedProducts = null;
+            var purchaseReturnByProduct = new Dictionary<Guid, (decimal ReturnedBaseQty, decimal ReturnedValue)>();
+
+            if (!isSale)
+            {
+                var returnProductIds = dto.Items
+                    .Where(ri => itemMap.ContainsKey(ri.InvoiceItemId))
+                    .Select(ri => itemMap[ri.InvoiceItemId].ProductId)
+                    .Distinct()
+                    .ToList();
+
+                preReturnStockByProduct = await _context.StockBatches
+                    .AsNoTracking()
+                    .Where(b => b.TenantId == tenantId.Value && returnProductIds.Contains(b.ProductId))
+                    .GroupBy(b => b.ProductId)
+                    .Select(g => new { ProductId = g.Key, TotalQty = g.Sum(b => b.QuantityOnHand) })
+                    .ToDictionaryAsync(x => x.ProductId, x => Round4(x.TotalQty), cancellationToken);
+
+                trackedProducts = await _context.Products
+                    .Where(p => p.TenantId == tenantId.Value && returnProductIds.Contains(p.Id))
+                    .ToDictionaryAsync(p => p.Id, cancellationToken);
+            }
+
             foreach (var reqItem in dto.Items)
             {
                 if (!itemMap.TryGetValue(reqItem.InvoiceItemId, out var invItem))
@@ -569,6 +650,25 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                         Notes = string.IsNullOrWhiteSpace(dto.Notes) ? $"Purchase return on {invoice.InvoiceNumber}" : dto.Notes.Trim(),
                         CreatedBy = resolvedActor
                     });
+
+                    var returnedVal = Round4(returnBaseQty * invItem.BaseUnitCost);
+                    if (purchaseReturnByProduct.TryGetValue(invItem.ProductId, out var acc))
+                        purchaseReturnByProduct[invItem.ProductId] = (Round4(acc.ReturnedBaseQty + returnBaseQty), Round4(acc.ReturnedValue + returnedVal));
+                    else
+                        purchaseReturnByProduct[invItem.ProductId] = (returnBaseQty, returnedVal);
+                }
+            }
+
+            if (!isSale && trackedProducts is not null && preReturnStockByProduct is not null)
+            {
+                foreach (var (productId, returned) in purchaseReturnByProduct)
+                {
+                    if (!trackedProducts.TryGetValue(productId, out var product))
+                        continue;
+
+                    var qOld = preReturnStockByProduct.GetValueOrDefault(productId, 0m);
+                    product.WeightedAvgCost = CalculatePurchaseReturnWac(qOld, product.WeightedAvgCost, returned.ReturnedBaseQty, returned.ReturnedValue);
+                    product.UpdatedAt = DateTimeOffset.UtcNow;
                 }
             }
 
@@ -605,6 +705,62 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
 
             await _context.StockMovements.AddRangeAsync(movements, cancellationToken);
             await _context.LedgerEntries.AddAsync(returnEntry, cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            if (isSale && dto.AutoAllocateToInvoice)
+            {
+                var remainingDue = Round4(Math.Max(invoice.GrandTotal - invoice.AmountPaid, 0m));
+                var allocAmount = Round4(Math.Min(returnTotal, remainingDue));
+
+                if (allocAmount > 0m)
+                {
+                    var invoiceDebitEntry = await _context.LedgerEntries
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(
+                            e => e.TenantId == tenantId.Value
+                                 && e.InvoiceId == invoice.Id
+                                 && e.EntryType == "DEBIT"
+                                 && e.ReversesEntryId == null,
+                            cancellationToken);
+
+                    if (invoiceDebitEntry is not null)
+                    {
+                        var pairExists = await _context.LedgerAllocations
+                            .AsNoTracking()
+                            .AnyAsync(
+                                a => a.TenantId == tenantId.Value
+                                     && a.DebitEntryId == invoiceDebitEntry.Id
+                                     && a.CreditEntryId == returnEntry.Id,
+                                cancellationToken);
+
+                        if (!pairExists)
+                        {
+                            await _context.LedgerAllocations.AddAsync(new LedgerAllocation
+                            {
+                                TenantId = tenantId.Value,
+                                AccountId = invoice.AccountId,
+                                DebitEntryId = invoiceDebitEntry.Id,
+                                CreditEntryId = returnEntry.Id,
+                                Amount = allocAmount,
+                                CreatedBy = resolvedActor
+                            }, cancellationToken);
+
+                            invoice.AmountPaid = Round4(invoice.AmountPaid + allocAmount);
+                            invoice.InvoiceStatus = ResolveInvoiceStatus(invoice.AmountPaid, invoice.GrandTotal);
+                        }
+                    }
+                }
+            }
+
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "INVOICE_RETURN_RECORDED",
+                "Invoice",
+                invoice.Id,
+                newValues: new { ReturnTotal = returnTotal, dto.AutoAllocateToInvoice, invoice.AmountPaid, invoice.InvoiceStatus },
+                userId: resolvedActor,
+                cancellationToken: cancellationToken);
+
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -787,8 +943,18 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                     .FirstOrDefaultAsync(cancellationToken);
             }
 
+            var previousStatus = invoice.InvoiceStatus;
             invoice.InvoiceStatus = "VOID";
             await _context.StockMovements.AddRangeAsync(movements, cancellationToken);
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "INVOICE_VOIDED",
+                "Invoice",
+                invoice.Id,
+                oldValues: new { InvoiceStatus = previousStatus },
+                newValues: new { InvoiceStatus = "VOID", ReversalEntryId = reversalEntry?.Id },
+                userId: resolvedActor,
+                cancellationToken: cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -1910,14 +2076,6 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
             PaymentTerms.Partial => Round4(Math.Max(order.TotalAmount - order.UpfrontPaidAmount, 0m)),
             _ => 0m
         };
-
-    private static string ResolveInvoiceStatus(decimal amountPaid, decimal grandTotal)
-    {
-        if (amountPaid <= 0m)
-            return "ISSUED";
-
-        return amountPaid >= grandTotal ? "PAID" : "PARTIALLY_PAID";
-    }
 
     private static decimal Round4(decimal value) =>
         Math.Round(value, 4, MidpointRounding.AwayFromZero);
