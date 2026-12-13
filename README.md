@@ -886,7 +886,7 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
 7. **Verify Running Endpoints:**
    * **Live Production Metadata (Render):** [https://ledgerai-api-mc15.onrender.com/api/metadata](https://ledgerai-api-mc15.onrender.com/api/metadata)
    * **Local System Metadata Endpoint:** `GET http://localhost:5284/api/metadata` (or `https://localhost:7274/api/metadata`)
-   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 70 REST, Docs, Webhook, and SignalR endpoints (including User Management, Catalog/Inventory/Account CRUD, stock adjustments/transfers, Udhaar Khata ledger lifecycle & FIFO allocation, Orders lifecycle & FEFO reservations, and Dual-Series 00/01 Invoicing, payments, returns & void) with required headers and DTOs.
+   * **Full Endpoint Reference:** See [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md#8-api-endpoints-webhooks--signalr-hubs) for all 81 REST, Docs, Webhook, and SignalR endpoints (including JWT Auth, Company registration/profile/permissions, User Management & overrides, Catalog/Inventory/Account CRUD, stock adjustments/transfers, Udhaar Khata ledger lifecycle & FIFO allocation, Orders lifecycle & FEFO reservations, and Dual-Series 00/01 Invoicing, payments, returns & void) with required headers and DTOs.
    * **Health Check:** `GET http://localhost:5284/health`
    * **Scalar API Documentation:** `http://localhost:5284/scalar/v1`
    * **OpenAPI Specification:** `http://localhost:5284/openapi/v1.json`
@@ -923,6 +923,7 @@ LedgerAI includes root [`vercel.json`](vercel.json) and [`vercel.yaml`](vercel.y
 * **Root Directory:** `LedgerAI.Api`
 * **Environment:** Docker (`ASPNETCORE_ENVIRONMENT=Production`, binds Kestrel to Render's `PORT`)
 * **Health Check Path:** `/health`
+* **Phase 2 Auth & Permissions:** JWT Bearer auth (`JwtSettings__Secret` required in non-Development, ≥ 32 chars), `POST /api/company/register`, `GET`/`PUT /api/company`, granular `tenant_permissions` (`Docs/Schemas/add-tenant-permissions.sql`), CORS (`https://ledgerai-ims.vercel.app`), `ForwardedHeaders`, and `LedgerAI.Api.Tests` (11 passing xUnit tests).
 * **Production Logging:** `Microsoft.EntityFrameworkCore.Database.Command` is set to `Warning` in `appsettings.Production.json`, and `OutboxDispatcherWorker` uses a 60-second fallback interval with post-commit wake-up signaling.
 * **External Keep-Alive Jobs (No GitHub Actions / Extra Code):**
   * **UptimeRobot (`GET /health` every 5 minutes):** Keeps `https://ledgerai-api-mc15.onrender.com` awake and avoids Render cold starts without touching the database.

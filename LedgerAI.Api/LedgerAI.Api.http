@@ -759,3 +759,135 @@ X-Correlation-ID: {{$guid}}
     }
   ]
 }
+
+###
+# Phase 2: JWT Authentication, Company Management & Granular Permissions (Master Tenant: MASTER-PKR)
+
+# 0. Register a brand-new company/tenant + initial Owner user (public, returns JWT)
+POST {{LedgerAI.Api_HostAddress}}/api/company/register
+Content-Type: application/json
+Accept: application/json
+
+{
+  "tenantCode": "DEMO-PKR",
+  "businessName": "Demo Wholesale Traders",
+  "domainSlug": "demo-pkr",
+  "ntnNo": "1234567-8",
+  "strnNo": "03-01-1234-567-89",
+  "currencyCode": "PKR",
+  "ownerUserCode": "OWNER-001",
+  "ownerFullName": "Demo Owner",
+  "ownerEmail": "owner@demo-pkr.local",
+  "ownerPassword": "StrongPassword@2026!"
+}
+
+###
+
+# 1. Login as Master Owner (seeded password: LedgerAI@2026!)
+POST {{LedgerAI.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "identifier": "owner@ledgerai.local",
+  "password": "LedgerAI@2026!"
+}
+
+###
+
+# 2. Invalid credentials check (expects 401 Unauthorized)
+POST {{LedgerAI.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "identifier": "owner@ledgerai.local",
+  "password": "WrongPassword!"
+}
+
+###
+
+# 3. Get current authenticated user & effective permissions
+@AuthToken = PASTE_JWT_FROM_LOGIN_HERE
+GET {{LedgerAI.Api_HostAddress}}/api/auth/me
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+# 4. Cross-tenant X-Tenant-Id mismatch check (expects 403 Forbidden)
+GET {{LedgerAI.Api_HostAddress}}/api/company
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: 99999999-9999-4999-8999-999999999999
+
+###
+
+# 5. Get & Update Company Profile
+GET {{LedgerAI.Api_HostAddress}}/api/company
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/company
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "businessName": "LedgerAI Master Wholesale",
+  "domainSlug": "master-pkr",
+  "ntnNo": "1234567-8",
+  "strnNo": "03-01-1234-567-89",
+  "currencyCode": "PKR"
+}
+
+###
+
+# 6. View Role Permission Matrix & Update Role/User Permissions
+GET {{LedgerAI.Api_HostAddress}}/api/company/permissions
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/company/permissions/roles/Operator
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "permissions": [
+    { "permissionKey": "orders.approve", "isGranted": false },
+    { "permissionKey": "reports.view", "isGranted": true }
+  ]
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/users/1a804678-0fcc-faec-7d0c-c395d49209be/permissions
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/users/1a804678-0fcc-faec-7d0c-c395d49209be/permissions
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "permissions": [
+    { "permissionKey": "inventory.adjust", "isGranted": true }
+  ]
+}

@@ -21,15 +21,35 @@ public class TenantResolutionMiddleware
             return;
         }
 
-        var tenantIdText = context.Request.Headers["X-Tenant-Id"].FirstOrDefault()
-                           ?? context.User.FindFirst("tenant_id")?.Value
-                           ?? context.User.FindFirst("TenantId")?.Value;
+        var headerTenantText = context.Request.Headers["X-Tenant-Id"].FirstOrDefault();
+        var hasHeaderTenant = Guid.TryParse(headerTenantText, out var headerTenantId) && headerTenantId != Guid.Empty;
 
-        if (Guid.TryParse(tenantIdText, out var tenantId) && tenantId != Guid.Empty)
+        if (context.User.Identity?.IsAuthenticated == true)
         {
+            var claimTenantText = context.User.FindFirst("tenant_id")?.Value
+                                  ?? context.User.FindFirst("TenantId")?.Value;
+
+            if (!Guid.TryParse(claimTenantText, out var claimTenantId) || claimTenantId == Guid.Empty)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(
+                    ApiResponseDto<object>.Fail("Authenticated token is missing a valid tenant_id claim."),
+                    context.RequestAborted);
+                return;
+            }
+
+            if (hasHeaderTenant && headerTenantId != claimTenantId)
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(
+                    ApiResponseDto<object>.Fail("Cross-tenant access denied: X-Tenant-Id does not match authenticated user's tenant."),
+                    context.RequestAborted);
+                return;
+            }
+
             var tenant = await dbContext.Tenants
                 .AsNoTracking()
-                .Where(t => t.Id == tenantId && t.IsActive)
+                .Where(t => t.Id == claimTenantId && t.IsActive)
                 .Select(t => new { t.Id, t.TenantCode })
                 .FirstOrDefaultAsync(context.RequestAborted);
 
@@ -45,6 +65,38 @@ public class TenantResolutionMiddleware
             var tenantCode = context.User.FindFirst("tenant_code")?.Value ?? tenant.TenantCode;
             tenantContext.SetTenant(tenant.Id, tenantCode);
             context.Items["TenantId"] = tenant.Id;
+
+            var userIdText = context.User.FindFirst("user_id")?.Value ?? context.User.FindFirst("sub")?.Value;
+            Guid? userId = Guid.TryParse(userIdText, out var parsedUserId) && parsedUserId != Guid.Empty
+                ? parsedUserId
+                : null;
+            var role = context.User.FindFirst("role")?.Value;
+            var userCode = context.User.FindFirst("user_code")?.Value;
+            tenantContext.SetActor(userId, role, userCode);
+
+            await _next(context);
+            return;
+        }
+
+        if (hasHeaderTenant)
+        {
+            var tenant = await dbContext.Tenants
+                .AsNoTracking()
+                .Where(t => t.Id == headerTenantId && t.IsActive)
+                .Select(t => new { t.Id, t.TenantCode })
+                .FirstOrDefaultAsync(context.RequestAborted);
+
+            if (tenant is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(
+                    ApiResponseDto<object>.Fail("Invalid or inactive tenant."),
+                    context.RequestAborted);
+                return;
+            }
+
+            tenantContext.SetTenant(tenant.Id, tenant.TenantCode);
+            context.Items["TenantId"] = tenant.Id;
         }
 
         await _next(context);
@@ -53,5 +105,8 @@ public class TenantResolutionMiddleware
     private static bool IsPublicPath(PathString path) =>
         path.StartsWithSegments("/health") ||
         path.StartsWithSegments("/api/metadata") ||
-        path.StartsWithSegments("/api/webhooks");
+        path.StartsWithSegments("/api/webhooks") ||
+        path.StartsWithSegments("/api/auth/login") ||
+        path.StartsWithSegments("/api/auth/refresh") ||
+        path.StartsWithSegments("/api/company/register");
 }

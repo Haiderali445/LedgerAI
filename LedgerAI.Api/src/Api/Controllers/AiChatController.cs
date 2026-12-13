@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using LedgerAI.Api.AI.Agents;
 using LedgerAI.Api.Data.Dtos.AI;
@@ -6,6 +7,7 @@ using LedgerAI.Api.Data.Dtos.Common;
 namespace LedgerAI.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class AiChatController : ControllerBase
 {

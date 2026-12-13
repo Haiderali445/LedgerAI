@@ -1,5 +1,8 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using LedgerAI.Api.Core.Enums;
+using LedgerAI.Api.Core.Interfaces;
+using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Data.Dtos.Inventory;
 using LedgerAI.Api.Modules.Inventory;
@@ -8,20 +11,24 @@ using LedgerAI.Api.Modules.Operations;
 namespace LedgerAI.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class InventoryController : ControllerBase
 {
     private readonly IInventoryService _inventoryService;
     private readonly IStockOperationsService _stockOperationsService;
+    private readonly ITenantProvider _tenantProvider;
     private readonly ILogger<InventoryController> _logger;
 
     public InventoryController(
         IInventoryService inventoryService,
         IStockOperationsService stockOperationsService,
+        ITenantProvider tenantProvider,
         ILogger<InventoryController> logger)
     {
         _inventoryService = inventoryService;
         _stockOperationsService = stockOperationsService;
+        _tenantProvider = tenantProvider;
         _logger = logger;
     }
 
@@ -221,6 +228,7 @@ public class InventoryController : ControllerBase
         return Created($"/api/inventory/movements/{mapped.Id}", ApiResponseDto<StockMovementDto>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InventoryAdjust)]
     [HttpPost("adjustments")]
     public async Task<ActionResult<ApiResponseDto<StockMovementDto>>> AdjustStock(
         [FromBody] StockAdjustmentDto dto,
@@ -234,6 +242,7 @@ public class InventoryController : ControllerBase
         return Created($"/api/inventory/movements/{mapped.Id}", ApiResponseDto<StockMovementDto>.Ok(mapped, "Stock adjustment recorded."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InventoryAdjust)]
     [HttpPost("transfers")]
     public async Task<ActionResult<ApiResponseDto<StockTransferResultDto>>> TransferStock(
         [FromBody] StockTransferDto dto,
@@ -248,6 +257,10 @@ public class InventoryController : ControllerBase
 
     private Guid? GetCurrentUserId()
     {
+        var actorId = _tenantProvider.GetCurrentUserId();
+        if (actorId.HasValue && actorId.Value != Guid.Empty)
+            return actorId.Value;
+
         var claim = User.FindFirst("user_id")?.Value ?? User.FindFirst("sub")?.Value;
         return Guid.TryParse(claim, out var userId) && userId != Guid.Empty ? userId : null;
     }

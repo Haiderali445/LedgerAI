@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using LedgerAI.Api.Core.Interfaces;
+using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Dtos.Accounts;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Modules.Accounts;
@@ -7,23 +10,28 @@ using LedgerAI.Api.Modules.Operations;
 namespace LedgerAI.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class AccountsController : ControllerBase
 {
     private readonly IAccountService _accountService;
     private readonly ILedgerLifecycleService _ledgerLifecycleService;
+    private readonly ITenantProvider _tenantProvider;
     private readonly ILogger<AccountsController> _logger;
 
     public AccountsController(
         IAccountService accountService,
         ILedgerLifecycleService ledgerLifecycleService,
+        ITenantProvider tenantProvider,
         ILogger<AccountsController> logger)
     {
         _accountService = accountService;
         _ledgerLifecycleService = ledgerLifecycleService;
+        _tenantProvider = tenantProvider;
         _logger = logger;
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsView)]
     [HttpGet]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<AccountDto>>>> GetAccounts(
         [FromQuery] Core.Enums.AccountType? accountType,
@@ -38,6 +46,7 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<IReadOnlyList<AccountDto>>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsView)]
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<AccountDto>>> GetAccountById(Guid id, CancellationToken cancellationToken)
     {
@@ -48,6 +57,7 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<AccountDto>.Ok(MapToDto(result.Value)));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsView)]
     [HttpGet("{id:guid}/ledger")]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<LedgerEntryDto>>>> GetLedgerEntries(Guid id, CancellationToken cancellationToken)
     {
@@ -59,6 +69,7 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<IReadOnlyList<LedgerEntryDto>>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsManage)]
     [HttpPost]
     public async Task<ActionResult<ApiResponseDto<AccountDto>>> CreateAccount(
         [FromBody] CreateAccountDto dto,
@@ -101,6 +112,7 @@ public class AccountsController : ControllerBase
         return Created($"/api/accounts/{mapped.Id}", ApiResponseDto<AccountDto>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsManage)]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<AccountDto>>> UpdateAccount(
         Guid id,
@@ -140,6 +152,7 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<AccountDto>.Ok(MapToDto(result.Value)));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsManage)]
     [HttpDelete("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<AccountDto>>> SoftDeleteAccount(Guid id, CancellationToken cancellationToken)
     {
@@ -150,6 +163,7 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<AccountDto>.Ok(MapToDto(result.Value), "Account soft-deleted."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.LedgerPost)]
     [HttpPost("{id:guid}/ledger")]
     public async Task<ActionResult<ApiResponseDto<LedgerPostingResultDto>>> PostLedgerEntry(
         Guid id,
@@ -164,6 +178,7 @@ public class AccountsController : ControllerBase
         return Created($"/api/accounts/{id}/ledger", ApiResponseDto<LedgerPostingResultDto>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.LedgerReverse)]
     [HttpPost("{id:guid}/ledger/{entryId:guid}/reverse")]
     public async Task<ActionResult<ApiResponseDto<LedgerPostingResultDto>>> ReverseLedgerEntry(
         Guid id,
@@ -178,6 +193,7 @@ public class AccountsController : ControllerBase
         return Created($"/api/accounts/{id}/ledger", ApiResponseDto<LedgerPostingResultDto>.Ok(MapToDto(result.Value), "Ledger entry reversed."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.LedgerAllocate)]
     [HttpPost("{id:guid}/ledger/allocate")]
     public async Task<ActionResult<ApiResponseDto<FifoAllocationResultDto>>> AllocatePaymentFifo(
         Guid id,
@@ -191,6 +207,7 @@ public class AccountsController : ControllerBase
         return Ok(ApiResponseDto<FifoAllocationResultDto>.Ok(MapToDto(result.Value)));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.AccountsView)]
     [HttpGet("{id:guid}/ledger/allocations")]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<PaymentAllocationDto>>>> GetLedgerAllocations(
         Guid id,
@@ -206,6 +223,10 @@ public class AccountsController : ControllerBase
 
     private Guid? GetCurrentUserId()
     {
+        var actorId = _tenantProvider.GetCurrentUserId();
+        if (actorId.HasValue && actorId.Value != Guid.Empty)
+            return actorId.Value;
+
         var claim = User.FindFirst("user_id")?.Value ?? User.FindFirst("sub")?.Value;
         return Guid.TryParse(claim, out var userId) && userId != Guid.Empty ? userId : null;
     }

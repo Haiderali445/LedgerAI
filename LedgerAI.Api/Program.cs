@@ -1,5 +1,9 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using LedgerAI.Api.AI.Agents;
 using LedgerAI.Api.AI.Monitoring;
@@ -10,6 +14,7 @@ using LedgerAI.Api.Communication.Workers;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Context;
+using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Data.Interceptors;
 using LedgerAI.Api.Data.Configuration;
 using LedgerAI.Api.Data.Repositories;
@@ -69,7 +74,83 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-// 2. Multi-Tenant Context & Security
+// 2. Multi-Tenant Context, JWT Authentication & Granular Permissions
+var jwtSection = builder.Configuration.GetSection(JwtSettings.SectionName);
+var jwtSettings = jwtSection.Get<JwtSettings>() ?? new JwtSettings();
+var resolvedJwtSecret = jwtSettings.Secret;
+var resolvedJwtIssuer = string.IsNullOrWhiteSpace(jwtSettings.Issuer) ? "LedgerAI.Api" : jwtSettings.Issuer.Trim();
+var resolvedJwtAudience = string.IsNullOrWhiteSpace(jwtSettings.Audience) ? "LedgerAI.Clients" : jwtSettings.Audience.Trim();
+var resolvedJwtExpiryMinutes = jwtSettings.ExpiryMinutes > 0 ? jwtSettings.ExpiryMinutes : 120;
+
+if (string.IsNullOrWhiteSpace(resolvedJwtSecret) || resolvedJwtSecret.Length < 32)
+{
+    if (builder.Environment.IsDevelopment())
+    {
+        resolvedJwtSecret = "LedgerAI_LocalDevOnly_JwtSecret_DoNotUseInProduction_2026!";
+    }
+    else
+    {
+        throw new InvalidOperationException(
+            "JwtSettings:Secret (environment variable JwtSettings__Secret) must be configured with at least 32 characters in non-Development environments.");
+    }
+}
+
+builder.Services.Configure<JwtSettings>(jwtSection);
+builder.Services.PostConfigure<JwtSettings>(options =>
+{
+    options.Secret = resolvedJwtSecret;
+    options.Issuer = resolvedJwtIssuer;
+    options.Audience = resolvedJwtAudience;
+    options.ExpiryMinutes = resolvedJwtExpiryMinutes;
+});
+
+var jwtKeyBytes = Encoding.UTF8.GetBytes(resolvedJwtSecret);
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = resolvedJwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = resolvedJwtAudience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(jwtKeyBytes),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1),
+            NameClaimType = "sub",
+            RoleClaimType = "role"
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    await context.Response.WriteAsJsonAsync(
+                        ApiResponseDto<object>.Fail("Authentication required. Provide a valid Bearer JWT token."));
+                }
+            },
+            OnForbidden = async context =>
+            {
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await context.Response.WriteAsJsonAsync(
+                        ApiResponseDto<object>.Fail("Access denied: insufficient permissions."));
+                }
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+builder.Services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
 builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantProvider>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantRlsInterceptor>();
@@ -103,6 +184,8 @@ builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddScoped<IInvoiceLifecycleService, InvoiceLifecycleService>();
 builder.Services.AddScoped<IStockOperationsService, StockOperationsService>();
 builder.Services.AddScoped<IAuditLogWriter, AuditLogWriter>();
+builder.Services.AddScoped<IPermissionService, PermissionService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 
 // 5. AI Multi-Agent & Orchestration Stubs
 builder.Services.AddScoped<IntentExtractorAgent>();
@@ -162,6 +245,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseCors("LedgerCorsPolicy");
 
+app.UseAuthentication();
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseAuthorization();
 

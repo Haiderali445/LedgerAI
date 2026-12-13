@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using LedgerAI.Api.Core.Interfaces;
+using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Data.Dtos.Orders;
 using LedgerAI.Api.Modules.Inventory;
@@ -8,23 +11,28 @@ using LedgerAI.Api.Modules.Orders;
 namespace LedgerAI.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
     private readonly IOrderLifecycleService _orderLifecycleService;
+    private readonly ITenantProvider _tenantProvider;
     private readonly ILogger<OrdersController> _logger;
 
     public OrdersController(
         IOrderService orderService,
         IOrderLifecycleService orderLifecycleService,
+        ITenantProvider tenantProvider,
         ILogger<OrdersController> logger)
     {
         _orderService = orderService;
         _orderLifecycleService = orderLifecycleService;
+        _tenantProvider = tenantProvider;
         _logger = logger;
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersView)]
     [HttpGet]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<OrderDto>>>> GetOrders(
         [FromQuery] Core.Enums.OrderStatus? status,
@@ -41,6 +49,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<IReadOnlyList<OrderDto>>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersView)]
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<OrderDto>>> GetOrderById(Guid id, CancellationToken cancellationToken)
     {
@@ -51,6 +60,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<OrderDto>.Ok(MapToDto(result.Value)));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersView)]
     [HttpGet("{id:guid}/reservations")]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<StockReservationDto>>>> GetOrderReservations(
         Guid id,
@@ -64,6 +74,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<IReadOnlyList<StockReservationDto>>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersCreate)]
     [HttpPost]
     public async Task<ActionResult<ApiResponseDto<OrderLifecycleResultDto>>> CreateOrder(
         [FromBody] CreateOrderDto dto,
@@ -77,6 +88,7 @@ public class OrdersController : ControllerBase
         return Created($"/api/orders/{mapped.Order.Id}", ApiResponseDto<OrderLifecycleResultDto>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersCreate)]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<OrderLifecycleResultDto>>> UpdatePendingOrder(
         Guid id,
@@ -90,6 +102,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<OrderLifecycleResultDto>.Ok(MapToDto(result.Value), "Pending order updated."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersApprove)]
     [HttpPost("{id:guid}/approve")]
     public async Task<ActionResult<ApiResponseDto<OrderLifecycleResultDto>>> ApproveOrder(
         Guid id,
@@ -103,6 +116,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<OrderLifecycleResultDto>.Ok(MapToDto(result.Value), "Order approved and stock reserved."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersReject)]
     [HttpPost("{id:guid}/reject")]
     public async Task<ActionResult<ApiResponseDto<OrderLifecycleResultDto>>> RejectOrder(
         Guid id,
@@ -116,6 +130,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<OrderLifecycleResultDto>.Ok(MapToDto(result.Value), "Order rejected."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersCancel)]
     [HttpPost("{id:guid}/cancel")]
     public async Task<ActionResult<ApiResponseDto<OrderLifecycleResultDto>>> CancelOrder(
         Guid id,
@@ -129,6 +144,7 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponseDto<OrderLifecycleResultDto>.Ok(MapToDto(result.Value), "Order cancelled and reservations released."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.OrdersDelete)]
     [HttpDelete("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<object>>> DeleteOrder(Guid id, CancellationToken cancellationToken)
     {
@@ -141,6 +157,10 @@ public class OrdersController : ControllerBase
 
     private Guid? GetCurrentUserId()
     {
+        var actorId = _tenantProvider.GetCurrentUserId();
+        if (actorId.HasValue && actorId.Value != Guid.Empty)
+            return actorId.Value;
+
         var claim = User.FindFirst("user_id")?.Value ?? User.FindFirst("sub")?.Value;
         return Guid.TryParse(claim, out var userId) && userId != Guid.Empty ? userId : null;
     }
