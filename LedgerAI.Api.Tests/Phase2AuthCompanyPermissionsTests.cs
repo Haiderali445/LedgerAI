@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using LedgerAI.Api.Controllers;
 using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Context;
 using LedgerAI.Api.Data.Dtos.Auth;
@@ -8,9 +9,14 @@ using LedgerAI.Api.Data.Dtos.Company;
 using LedgerAI.Api.Modules.Operations;
 using LedgerAI.Api.Modules.TenantAdmin;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -20,6 +26,7 @@ namespace LedgerAI.Api.Tests;
 public class Phase2AuthCompanyPermissionsTests
 {
     private const string TestJwtSecret = "LedgerAI_UnitTest_JwtSigningKey_AtLeast32Chars!";
+    private const string TestProvisioningKey = "unit-test-provisioning-key";
 
     [Fact]
     public async Task Login_ValidCredentials_ReturnsJwtWithTenantAndRoleClaims()
@@ -37,7 +44,13 @@ public class Phase2AuthCompanyPermissionsTests
             Audience = "LedgerAI.Clients",
             ExpiryMinutes = 60
         });
-        var authService = new AuthService(db, permissionService, tenantContext, jwtOptions, NullLogger<AuthService>.Instance);
+        var authService = new AuthService(
+            db,
+            permissionService,
+            tenantContext,
+            jwtOptions,
+            NullLogger<AuthService>.Instance,
+            auditWriter);
 
         var result = await authService.LoginAsync(new LoginRequestDto
         {
@@ -67,7 +80,13 @@ public class Phase2AuthCompanyPermissionsTests
         var tenantContext = new TenantContext();
         var permissionService = new PermissionService(db, tenantContext, new AuditLogWriter(db), NullLogger<PermissionService>.Instance);
         var jwtOptions = Options.Create(new JwtSettings { Secret = TestJwtSecret, Issuer = "LedgerAI.Api", Audience = "LedgerAI.Clients", ExpiryMinutes = 60 });
-        var authService = new AuthService(db, permissionService, tenantContext, jwtOptions, NullLogger<AuthService>.Instance);
+        var authService = new AuthService(
+            db,
+            permissionService,
+            tenantContext,
+            jwtOptions,
+            NullLogger<AuthService>.Instance,
+            new AuditLogWriter(db));
 
         var result = await authService.LoginAsync(new LoginRequestDto
         {
@@ -226,21 +245,135 @@ public class Phase2AuthCompanyPermissionsTests
             OwnerPassword = "StrongPassword@2026!"
         };
 
-        var created = await tenantService.RegisterCompanyAsync(dto);
-        Assert.True(created.IsSuccess);
-        Assert.Equal("ACME-PKR", created.Value.Tenant.TenantCode);
-        Assert.Equal("PKR", created.Value.Tenant.CurrencyCode);
-        Assert.Equal("Owner", created.Value.Owner.Role);
-        Assert.Equal("ali@acme.pk", created.Value.Owner.Email);
-        Assert.True(AuthService.VerifyPassword("StrongPassword@2026!", created.Value.Owner.PasswordHash));
+        var controller = CreateCompanyController(db, tenantContext, TestProvisioningKey, Environments.Production);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.Request.Headers["X-Provisioning-Key"] = TestProvisioningKey;
+        var response = await controller.RegisterCompany(dto, CancellationToken.None);
+        Assert.IsType<CreatedResult>(response.Result);
 
+        var registeredTenant = await db.Tenants.SingleAsync();
+        var registeredOwner = await db.Users.SingleAsync();
+        Assert.Equal("ACME-PKR", registeredTenant.TenantCode);
+        Assert.Equal("PKR", registeredTenant.CurrencyCode);
+        Assert.Equal("Owner", registeredOwner.Role);
+        Assert.Equal("ali@acme.pk", registeredOwner.Email);
+        Assert.True(AuthService.VerifyPassword("StrongPassword@2026!", registeredOwner.PasswordHash));
         var audit = await db.AuditLogs.SingleAsync();
         Assert.Equal("COMPANY_REGISTERED", audit.ActionTaken);
-        Assert.Equal(created.Value.Owner.Id, audit.UserId);
+        Assert.Equal(registeredOwner.Id, audit.UserId);
 
         var duplicate = await tenantService.RegisterCompanyAsync(dto);
         Assert.True(duplicate.IsFailure);
         Assert.Contains("already exists", duplicate.Error);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid-provisioning-key")]
+    public async Task RegisterCompany_MissingOrInvalidProvisioningKey_ReturnsForbidden(string? providedKey)
+    {
+        await using var db = CreateInMemoryDb();
+        var tenantContext = new TenantContext();
+        var controller = CreateCompanyController(db, tenantContext, TestProvisioningKey, Environments.Production);
+        var httpContext = new DefaultHttpContext();
+        if (providedKey is not null)
+            httpContext.Request.Headers["X-Provisioning-Key"] = providedKey;
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var response = await controller.RegisterCompany(new RegisterCompanyRequestDto(), CancellationToken.None);
+
+        var forbidden = Assert.IsType<ObjectResult>(response.Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+        Assert.Empty(await db.Tenants.ToListAsync());
+    }
+
+    [Fact]
+    public async Task RegisterCompany_RequiresMasterTenantOwnerEvenWithValidProvisioningKey()
+    {
+        await using var db = CreateInMemoryDb();
+        var tenantContext = new TenantContext();
+        tenantContext.SetTenant(Guid.NewGuid(), "ACME-PKR");
+        tenantContext.SetActor(Guid.NewGuid(), "Owner", "OWNER-001");
+        var controller = CreateCompanyController(db, tenantContext, TestProvisioningKey, Environments.Production);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.Request.Headers["X-Provisioning-Key"] = TestProvisioningKey;
+
+        var response = await controller.RegisterCompany(new RegisterCompanyRequestDto(), CancellationToken.None);
+
+        var forbidden = Assert.IsType<ObjectResult>(response.Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+        Assert.Empty(await db.Tenants.ToListAsync());
+    }
+
+    [Fact]
+    public async Task RegisterCompany_DevelopmentUsesLocalProvisioningKeyWhenSecretIsBlank()
+    {
+        await using var db = CreateInMemoryDb();
+        var tenantContext = new TenantContext();
+        var controller = CreateCompanyController(db, tenantContext, null, Environments.Development);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.Request.Headers["X-Provisioning-Key"] = "ledgerai-local-provisioning-key";
+
+        var response = await controller.RegisterCompany(new RegisterCompanyRequestDto
+        {
+            TenantCode = "DEV-PKR",
+            BusinessName = "Development Workspace",
+            CurrencyCode = "PKR",
+            OwnerUserCode = "OWNER-DEV",
+            OwnerFullName = "Development Owner",
+            OwnerEmail = "owner@dev.local",
+            OwnerPassword = "StrongPassword@2026!"
+        }, CancellationToken.None);
+
+        Assert.IsType<CreatedResult>(response.Result);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RegisterCompany_ProductionDoesNotUseDevelopmentKeyWhenSecretIsBlank(string? configuredSecret)
+    {
+        await using var db = CreateInMemoryDb();
+        var tenantContext = new TenantContext();
+        var controller = CreateCompanyController(db, tenantContext, configuredSecret, Environments.Production);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.Request.Headers["X-Provisioning-Key"] = "ledgerai-local-provisioning-key";
+
+        var response = await controller.RegisterCompany(new RegisterCompanyRequestDto(), CancellationToken.None);
+
+        var forbidden = Assert.IsType<ObjectResult>(response.Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+        Assert.Empty(await db.Tenants.ToListAsync());
+    }
+
+    private static CompanyController CreateCompanyController(
+        LedgerDbContext db,
+        TenantContext tenantContext,
+        string? provisioningSecret,
+        string environmentName)
+    {
+        var tenantService = new TenantService(db, tenantContext, new AuditLogWriter(db), NullLogger<TenantService>.Instance);
+        tenantContext.SetTenant(Guid.NewGuid(), "MASTER-PKR");
+        tenantContext.SetActor(Guid.NewGuid(), "Owner", "PLATFORM-OWNER");
+        var permissionService = new PermissionService(
+            db,
+            tenantContext,
+            new AuditLogWriter(db),
+            NullLogger<PermissionService>.Instance);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["TenantProvisioning:Secret"] = provisioningSecret
+            })
+            .Build();
+
+        return new CompanyController(
+            tenantService,
+            permissionService,
+            tenantContext,
+            configuration,
+            new TestWebHostEnvironment { EnvironmentName = environmentName });
     }
 
     private static LedgerDbContext CreateInMemoryDb() =>
@@ -285,5 +418,15 @@ public class Phase2AuthCompanyPermissionsTests
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Rfc2898DeriveBytes.Pbkdf2(plainText, salt, 100_000, HashAlgorithmName.SHA256, 32);
         return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
+    }
+
+    private sealed class TestWebHostEnvironment : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "LedgerAI.Api.Tests";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string WebRootPath { get; set; } = string.Empty;
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ContentRootPath { get; set; } = string.Empty;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

@@ -4,6 +4,7 @@ using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Modules.TenantAdmin;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LedgerAI.Api.Controllers;
 
@@ -22,6 +23,7 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("login")]
+    [EnableRateLimiting("login")]
     public async Task<ActionResult<ApiResponseDto<LoginResponseDto>>> Login(
         [FromBody] LoginRequestDto dto,
         CancellationToken cancellationToken)
@@ -35,6 +37,34 @@ public class AuthController : ControllerBase
             return Unauthorized(ApiResponseDto<LoginResponseDto>.Fail(result.Error!));
 
         return Ok(ApiResponseDto<LoginResponseDto>.Ok(result.Value));
+    }
+
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<ActionResult<ApiResponseDto<object>>> ChangePassword(
+        [FromBody] ChangePasswordRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        var userId = ResolveAuthenticatedUserId();
+        if (!tenantId.HasValue || tenantId.Value == Guid.Empty || !userId.HasValue)
+            return Unauthorized(ApiResponseDto<object>.Fail("Invalid authentication context."));
+
+        var result = await _authService.ChangePasswordAsync(
+            tenantId.Value,
+            userId.Value,
+            dto.CurrentPassword,
+            dto.NewPassword,
+            cancellationToken);
+
+        if (result.IsFailure)
+        {
+            if (result.Error!.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                return NotFound(ApiResponseDto<object>.Fail(result.Error));
+            return BadRequest(ApiResponseDto<object>.Fail(result.Error));
+        }
+
+        return Ok(ApiResponseDto<object>.Ok(new { passwordChanged = true }, "Password changed."));
     }
 
     [Authorize]
@@ -59,6 +89,15 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<ApiResponseDto<LoginResponseDto>>> Refresh(CancellationToken cancellationToken)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
+        if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
+        {
+            var tenantClaim = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("TenantId")?.Value;
+            if (Guid.TryParse(tenantClaim, out var parsedTenantId) && parsedTenantId != Guid.Empty)
+            {
+                tenantId = parsedTenantId;
+                _tenantProvider.SetTenant(parsedTenantId);
+            }
+        }
         var userId = ResolveAuthenticatedUserId();
 
         if (!tenantId.HasValue || !userId.HasValue)

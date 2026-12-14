@@ -34,6 +34,10 @@ public static class AppPermissions
     public const string UsersManage = "users.manage";
     public const string ReportsView = "reports.view";
     public const string ReportsMargins = "reports.margins";
+    public const string AiUse = "ai.use";
+    public const string WhatsAppManage = "messaging.whatsapp.manage";
+    public const string MetaManage = "messaging.meta.manage";
+    public const string EmailManage = "messaging.email.manage";
 
     public static readonly IReadOnlyList<string> All = new[]
     {
@@ -43,7 +47,8 @@ public static class AppPermissions
         InvoicesView, InvoicesCreate, InvoicesPay, InvoicesReturn, InvoicesVoid,
         AccountsView, AccountsManage, LedgerPost, LedgerReverse, LedgerAllocate,
         CompanyManage, UsersManage,
-        ReportsView, ReportsMargins
+        ReportsView, ReportsMargins,
+        AiUse, WhatsAppManage, MetaManage, EmailManage
     };
 
     public static IReadOnlySet<string> GetDefaultPermissionsForRole(string? role) =>

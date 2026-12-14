@@ -1,11 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text;
 using LedgerAI.Api.Core.Common;
 using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Context;
 using LedgerAI.Api.Data.Dtos.Auth;
+using LedgerAI.Api.Modules.Operations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -19,19 +19,22 @@ public class AuthService : IAuthService
     private readonly TenantContext _tenantContext;
     private readonly JwtSettings _jwtSettings;
     private readonly ILogger<AuthService> _logger;
+    private readonly IAuditLogWriter _auditLogWriter;
 
     public AuthService(
         LedgerDbContext context,
         IPermissionService permissionService,
         TenantContext tenantContext,
         IOptions<JwtSettings> jwtOptions,
-        ILogger<AuthService> logger)
+        ILogger<AuthService> logger,
+        IAuditLogWriter auditLogWriter)
     {
         _context = context;
         _permissionService = permissionService;
         _tenantContext = tenantContext;
         _jwtSettings = jwtOptions.Value;
         _logger = logger;
+        _auditLogWriter = auditLogWriter;
     }
 
     public async Task<Result<LoginResponseDto>> LoginAsync(
@@ -97,6 +100,51 @@ public class AuthService : IAuthService
         return Result.Success(MapAuthUser(user, tenant, permissions));
     }
 
+    public async Task<Result<bool>> ChangePasswordAsync(
+        Guid tenantId,
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (tenantId == Guid.Empty || userId == Guid.Empty)
+            return Result.Failure<bool>("Authenticated user context is invalid.");
+
+        if (string.IsNullOrWhiteSpace(currentPassword))
+            return Result.Failure<bool>("Current password is required.");
+
+        var validationError = PasswordSecurity.ValidateNewPassword(newPassword);
+        if (validationError is not null)
+            return Result.Failure<bool>(validationError);
+
+        _tenantContext.SetTenant(tenantId);
+        var user = await _context.Users.FirstOrDefaultAsync(
+            candidate => candidate.TenantId == tenantId && candidate.Id == userId && candidate.IsActive,
+            cancellationToken);
+        if (user is null)
+            return Result.Failure<bool>("Active user not found.");
+
+        if (!PasswordSecurity.Verify(currentPassword, user.PasswordHash))
+            return Result.Failure<bool>("Current password is incorrect.");
+
+        if (PasswordSecurity.Verify(newPassword, user.PasswordHash))
+            return Result.Failure<bool>("New password must differ from the current password.");
+
+        user.PasswordHash = PasswordSecurity.Hash(newPassword);
+        await _auditLogWriter.WriteAsync(
+            tenantId,
+            "USER_PASSWORD_CHANGED",
+            nameof(User),
+            user.Id,
+            oldValues: new { HasPassword = true },
+            newValues: new { HasPassword = true },
+            userId: user.Id,
+            cancellationToken: cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(true);
+    }
+
     public async Task<Result<LoginResponseDto>> RefreshAsync(
         Guid tenantId,
         Guid userId,
@@ -122,32 +170,7 @@ public class AuthService : IAuthService
     }
 
     public static bool VerifyPassword(string plainText, string? storedHash)
-    {
-        if (string.IsNullOrWhiteSpace(plainText) || string.IsNullOrWhiteSpace(storedHash))
-            return false;
-
-        var parts = storedHash.Split(':', 2);
-        if (parts.Length != 2)
-            return false;
-
-        try
-        {
-            var salt = Convert.FromBase64String(parts[0]);
-            var expectedHash = Convert.FromBase64String(parts[1]);
-            var actualHash = Rfc2898DeriveBytes.Pbkdf2(
-                plainText,
-                salt,
-                100_000,
-                HashAlgorithmName.SHA256,
-                expectedHash.Length);
-
-            return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-    }
+        => PasswordSecurity.Verify(plainText, storedHash);
 
     public (string Token, DateTimeOffset ExpiresAtUtc) GenerateJwtToken(User user, Tenant tenant)
     {
@@ -189,12 +212,11 @@ public class AuthService : IAuthService
         Guid? headerTenantId,
         CancellationToken cancellationToken)
     {
-        var targetTenantId = dto.TenantId ?? headerTenantId;
-        if (targetTenantId.HasValue && targetTenantId.Value != Guid.Empty)
+        if (dto.TenantId.HasValue && dto.TenantId.Value != Guid.Empty)
         {
             return await _context.Tenants
                 .AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == targetTenantId.Value && t.IsActive, cancellationToken);
+                .FirstOrDefaultAsync(t => t.Id == dto.TenantId.Value && t.IsActive, cancellationToken);
         }
 
         if (!string.IsNullOrWhiteSpace(dto.TenantCode))
@@ -203,6 +225,13 @@ public class AuthService : IAuthService
             return await _context.Tenants
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.TenantCode.ToUpper() == code && t.IsActive, cancellationToken);
+        }
+
+        if (headerTenantId.HasValue && headerTenantId.Value != Guid.Empty)
+        {
+            return await _context.Tenants
+                .AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == headerTenantId.Value && t.IsActive, cancellationToken);
         }
 
         return null;
@@ -237,6 +266,8 @@ public class AuthService : IAuthService
         FullName = user.FullName,
         Email = user.Email,
         Role = user.Role,
+        IsPlatformTenant = tenant.IsPlatformTenant,
+        AllowedFeatures = CompanyEntitlements.MergeWithCanonicalKeys(tenant.AllowedFeaturesJson),
         Permissions = permissions
     };
 }

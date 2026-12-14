@@ -74,11 +74,32 @@ public class UsersController : ControllerBase
         [FromBody] UpdateUserDto dto,
         CancellationToken cancellationToken)
     {
-        var result = await _userService.UpdateUserAsync(id, dto, cancellationToken);
+        var result = await _userService.UpdateUserAsync(
+            id,
+            dto,
+            _tenantProvider.GetCurrentUserId(),
+            cancellationToken);
         if (result.IsFailure)
             return MapFailure<UserDto>(result.Error!);
 
         return Ok(ApiResponseDto<UserDto>.Ok(MapToDto(result.Value)));
+    }
+
+    [HttpPut("{id:guid}/password")]
+    public async Task<ActionResult<ApiResponseDto<object>>> SetUserPassword(
+        Guid id,
+        [FromBody] SetUserPasswordDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _userService.SetUserPasswordAsync(
+            id,
+            dto.NewPassword,
+            _tenantProvider.GetCurrentUserId(),
+            cancellationToken);
+        if (result.IsFailure)
+            return MapFailure<object>(result.Error!);
+
+        return Ok(ApiResponseDto<object>.Ok(new { passwordUpdated = true }, "User password reset."));
     }
 
     [HttpDelete("{id:guid}")]

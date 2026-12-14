@@ -410,6 +410,16 @@ public class LedgerDbContext : DbContext
             entity.HasOne(p => p.User).WithMany()
                 .HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<Tenant>(entity =>
+        {
+            entity.Property(tenant => tenant.IsPlatformTenant)
+                .HasColumnName("is_platform_tenant")
+                .HasDefaultValue(false);
+            entity.Property(tenant => tenant.AllowedFeaturesJson)
+                .HasColumnType("jsonb")
+                .HasDefaultValueSql("'{}'::jsonb");
+        });
     }
 
     private sealed class StockMovementTypeConverter() : ValueConverter<StockMovementType, string>(

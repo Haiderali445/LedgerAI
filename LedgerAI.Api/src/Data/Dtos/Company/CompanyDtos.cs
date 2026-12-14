@@ -1,5 +1,3 @@
-using LedgerAI.Api.Data.Dtos.Auth;
-
 namespace LedgerAI.Api.Data.Dtos.Company;
 
 public class CompanyProfileDto
@@ -14,6 +12,17 @@ public class CompanyProfileDto
     public string CurrencyCode { get; set; } = "PKR";
     public bool IsActive { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public IReadOnlyDictionary<string, bool> AllowedFeatures { get; set; } = new Dictionary<string, bool>();
+}
+
+public class UpdateCompanyEntitlementsDto
+{
+    public Dictionary<string, bool> AllowedFeatures { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public class UpdateCompanyStatusDto
+{
+    public bool IsActive { get; set; }
 }
 
 public class UpdateCompanyProfileDto
@@ -72,14 +81,4 @@ public class RegisterCompanyRequestDto
     public string OwnerFullName { get; set; } = string.Empty;
     public string OwnerEmail { get; set; } = string.Empty;
     public string OwnerPassword { get; set; } = string.Empty;
-}
-
-public class RegisterCompanyResponseDto
-{
-    public CompanyProfileDto Company { get; set; } = new();
-    public AuthUserDto Owner { get; set; } = new();
-    public string AccessToken { get; set; } = string.Empty;
-    public string TokenType { get; set; } = "Bearer";
-    public int ExpiresInSeconds { get; set; }
-    public DateTimeOffset ExpiresAtUtc { get; set; }
 }

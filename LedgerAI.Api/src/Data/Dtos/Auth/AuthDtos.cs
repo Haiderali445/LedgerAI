@@ -8,6 +8,12 @@ public class LoginRequestDto
     public string? TenantCode { get; set; }
 }
 
+public class ChangePasswordRequestDto
+{
+    public string CurrentPassword { get; set; } = string.Empty;
+    public string NewPassword { get; set; } = string.Empty;
+}
+
 public class AuthUserDto
 {
     public Guid Id { get; set; }
@@ -18,6 +24,8 @@ public class AuthUserDto
     public string FullName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string Role { get; set; } = string.Empty;
+    public bool IsPlatformTenant { get; set; }
+    public IReadOnlyDictionary<string, bool> AllowedFeatures { get; set; } = new Dictionary<string, bool>();
     public IReadOnlyList<string> Permissions { get; set; } = Array.Empty<string>();
 }
 

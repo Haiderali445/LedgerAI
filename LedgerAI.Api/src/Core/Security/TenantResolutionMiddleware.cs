@@ -1,5 +1,6 @@
 using LedgerAI.Api.Data.Context;
 using LedgerAI.Api.Data.Dtos.Common;
+using LedgerAI.Api.Modules.TenantAdmin;
 using Microsoft.EntityFrameworkCore;
 
 namespace LedgerAI.Api.Core.Security;
@@ -50,7 +51,7 @@ public class TenantResolutionMiddleware
             var tenant = await dbContext.Tenants
                 .AsNoTracking()
                 .Where(t => t.Id == claimTenantId && t.IsActive)
-                .Select(t => new { t.Id, t.TenantCode })
+                .Select(t => new { t.Id, t.TenantCode, t.IsPlatformTenant, t.AllowedFeaturesJson })
                 .FirstOrDefaultAsync(context.RequestAborted);
 
             if (tenant is null)
@@ -73,6 +74,18 @@ public class TenantResolutionMiddleware
             var role = context.User.FindFirst("role")?.Value;
             var userCode = context.User.FindFirst("user_code")?.Value;
             tenantContext.SetActor(userId, role, userCode);
+
+            var requiredEntitlement = CompanyEntitlements.RequiredForPath(context.Request.Path);
+            if (!tenant.IsPlatformTenant &&
+                requiredEntitlement is not null &&
+                !CompanyEntitlements.IsEnabled(tenant.AllowedFeaturesJson, requiredEntitlement))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(
+                    ApiResponseDto<object>.Fail($"This company is not entitled to use '{requiredEntitlement}'."),
+                    context.RequestAborted);
+                return;
+            }
 
             await _next(context);
             return;
@@ -106,7 +119,5 @@ public class TenantResolutionMiddleware
         path.StartsWithSegments("/health") ||
         path.StartsWithSegments("/api/metadata") ||
         path.StartsWithSegments("/api/webhooks") ||
-        path.StartsWithSegments("/api/auth/login") ||
-        path.StartsWithSegments("/api/auth/refresh") ||
-        path.StartsWithSegments("/api/company/register");
+        path.StartsWithSegments("/api/auth/login");
 }

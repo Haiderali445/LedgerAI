@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using LedgerAI.Api.Core.Common;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Core.Security;
@@ -105,6 +106,214 @@ public class TenantService : ITenantService
         return await GetByIdAsync(tenantId.Value, cancellationToken);
     }
 
+    public async Task<Result<IReadOnlyList<Tenant>>> GetPlatformCompaniesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!await IsMasterTenantOwnerAsync(cancellationToken))
+            return Result.Failure<IReadOnlyList<Tenant>>("Only the Master Tenant owner can manage provisioned companies.");
+
+        try
+        {
+            var companies = await _context.Tenants
+                .AsNoTracking()
+                .Where(tenant => !tenant.IsPlatformTenant)
+                .OrderBy(tenant => tenant.TenantCode)
+                .ToListAsync(cancellationToken);
+
+            return Result.Success<IReadOnlyList<Tenant>>(companies);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error listing provisioned companies for Master Tenant");
+            return Result.Failure<IReadOnlyList<Tenant>>("Unable to load provisioned companies.");
+        }
+    }
+
+    public async Task<Result<Tenant>> UpdateCompanyEntitlementsAsync(
+        Guid companyId,
+        IReadOnlyDictionary<string, bool> allowedFeatures,
+        Guid? actorUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await IsMasterTenantOwnerAsync(cancellationToken))
+            return Result.Failure<Tenant>("Only the Master Tenant owner can manage company entitlements.");
+
+        if (allowedFeatures is null)
+            return Result.Failure<Tenant>("Company entitlements are required.");
+
+        var knownKeys = CompanyEntitlements.AllKeys;
+        var unknownKey = allowedFeatures.Keys.FirstOrDefault(
+            key => !knownKeys.Contains(key, StringComparer.OrdinalIgnoreCase));
+        if (unknownKey is not null)
+            return Result.Failure<Tenant>($"Unknown company entitlement '{unknownKey}'.");
+        if (knownKeys.Any(key => !allowedFeatures.Keys.Any(
+                submittedKey => string.Equals(submittedKey, key, StringComparison.OrdinalIgnoreCase))))
+            return Result.Failure<Tenant>("A value must be provided for every company entitlement.");
+
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        if (!tenantId.HasValue)
+            return Result.Failure<Tenant>("Master Tenant context is not set.");
+
+        var tenant = await _context.Tenants.FirstOrDefaultAsync(
+            company => company.Id == companyId && !company.IsPlatformTenant,
+            cancellationToken);
+        if (tenant is null)
+            return Result.Failure<Tenant>("Company not found.");
+
+        var oldEntitlements = CompanyEntitlements.Parse(tenant.AllowedFeaturesJson);
+        var normalized = knownKeys.ToDictionary(
+            key => key,
+            key => allowedFeatures.First(pair => string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)).Value,
+            StringComparer.OrdinalIgnoreCase);
+        tenant.AllowedFeaturesJson = JsonSerializer.Serialize(normalized);
+
+        await _auditLogWriter.WriteAsync(
+            tenantId.Value,
+            "COMPANY_ENTITLEMENTS_UPDATED",
+            nameof(Tenant),
+            tenant.Id,
+            oldValues: new { AllowedFeatures = oldEntitlements },
+            newValues: new { AllowedFeatures = normalized },
+            userId: actorUserId,
+            cancellationToken: cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(tenant);
+    }
+
+    public async Task<Result<Tenant>> UpdatePlatformCompanyAsync(
+        Guid companyId,
+        UpdateCompanyProfileDto dto,
+        Guid? actorUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await IsMasterTenantOwnerAsync(cancellationToken))
+            return Result.Failure<Tenant>("Only the Master Tenant owner can update company profiles.");
+
+        if (string.IsNullOrWhiteSpace(dto.BusinessName))
+            return Result.Failure<Tenant>("BusinessName is required.");
+
+        var normalizedCurrency = string.IsNullOrWhiteSpace(dto.CurrencyCode)
+            ? "PKR"
+            : dto.CurrencyCode.Trim().ToUpperInvariant();
+        if (normalizedCurrency.Length != 3)
+            return Result.Failure<Tenant>("CurrencyCode must be a 3-letter ISO currency code.");
+
+        var normalizedSlug = string.IsNullOrWhiteSpace(dto.DomainSlug)
+            ? null
+            : dto.DomainSlug.Trim().ToLowerInvariant();
+        var normalizedWhatsAppId = string.IsNullOrWhiteSpace(dto.WhatsAppPhoneNumberId)
+            ? null
+            : dto.WhatsAppPhoneNumberId.Trim();
+        var platformTenantId = _tenantProvider.GetCurrentTenantId();
+        if (!platformTenantId.HasValue)
+            return Result.Failure<Tenant>("Master Tenant context is not set.");
+
+        try
+        {
+            var tenant = await _context.Tenants.FirstOrDefaultAsync(
+                company => company.Id == companyId && !company.IsPlatformTenant,
+                cancellationToken);
+            if (tenant is null)
+                return Result.Failure<Tenant>("Company not found.");
+
+            var duplicate = await _context.Tenants
+                .AsNoTracking()
+                .AnyAsync(company =>
+                    company.Id != companyId &&
+                    ((normalizedSlug != null && company.DomainSlug != null &&
+                      company.DomainSlug.ToLower() == normalizedSlug) ||
+                     (normalizedWhatsAppId != null &&
+                      company.WhatsAppPhoneNumberId == normalizedWhatsAppId)),
+                    cancellationToken);
+            if (duplicate)
+                return Result.Failure<Tenant>("DomainSlug or WhatsAppPhoneNumberId already exists.");
+
+            var oldValues = new
+            {
+                tenant.BusinessName,
+                tenant.DomainSlug,
+                tenant.WhatsAppPhoneNumberId,
+                tenant.NtnNo,
+                tenant.StrnNo,
+                tenant.CurrencyCode
+            };
+            tenant.BusinessName = dto.BusinessName.Trim();
+            tenant.DomainSlug = normalizedSlug;
+            tenant.WhatsAppPhoneNumberId = normalizedWhatsAppId;
+            tenant.NtnNo = string.IsNullOrWhiteSpace(dto.NtnNo) ? null : dto.NtnNo.Trim();
+            tenant.StrnNo = string.IsNullOrWhiteSpace(dto.StrnNo) ? null : dto.StrnNo.Trim();
+            tenant.CurrencyCode = normalizedCurrency;
+
+            await _auditLogWriter.WriteAsync(
+                platformTenantId.Value,
+                "PLATFORM_COMPANY_PROFILE_UPDATED",
+                nameof(Tenant),
+                tenant.Id,
+                oldValues: oldValues,
+                newValues: new
+                {
+                    tenant.BusinessName,
+                    tenant.DomainSlug,
+                    tenant.WhatsAppPhoneNumberId,
+                    tenant.NtnNo,
+                    tenant.StrnNo,
+                    tenant.CurrencyCode
+                },
+                userId: actorUserId,
+                cancellationToken: cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
+            return Result.Success(tenant);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogWarning(ex, "Database constraint violation updating platform company {CompanyId}", companyId);
+            if (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
+                return Result.Failure<Tenant>("DomainSlug or WhatsAppPhoneNumberId already exists.");
+            return Result.Failure<Tenant>(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating platform company {CompanyId}", companyId);
+            return Result.Failure<Tenant>(ex.Message);
+        }
+    }
+
+    public async Task<Result<Tenant>> UpdateCompanyStatusAsync(
+        Guid companyId,
+        bool isActive,
+        Guid? actorUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await IsMasterTenantOwnerAsync(cancellationToken))
+            return Result.Failure<Tenant>("Only the Master Tenant owner can manage company status.");
+
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        if (!tenantId.HasValue)
+            return Result.Failure<Tenant>("Master Tenant context is not set.");
+
+        var tenant = await _context.Tenants.FirstOrDefaultAsync(
+            company => company.Id == companyId && !company.IsPlatformTenant,
+            cancellationToken);
+        if (tenant is null)
+            return Result.Failure<Tenant>("Company not found.");
+
+        var previousStatus = tenant.IsActive;
+        tenant.IsActive = isActive;
+        await _auditLogWriter.WriteAsync(
+            tenantId.Value,
+            "COMPANY_STATUS_UPDATED",
+            nameof(Tenant),
+            tenant.Id,
+            oldValues: new { IsActive = previousStatus },
+            newValues: new { IsActive = tenant.IsActive },
+            userId: actorUserId,
+            cancellationToken: cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(tenant);
+    }
+
     public async Task<Result<Tenant>> UpdateCurrentCompanyAsync(
         UpdateCompanyProfileDto dto,
         Guid? actorUserId = null,
@@ -134,6 +343,13 @@ public class TenantService : ITenantService
 
             if (tenant is null)
                 return Result.Failure<Tenant>("Active company not found.");
+
+            if (!string.Equals(normalizedWhatsAppId, tenant.WhatsAppPhoneNumberId, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(normalizedWhatsAppId) &&
+                !CompanyEntitlements.IsEnabled(tenant.AllowedFeaturesJson, CompanyEntitlements.WhatsApp))
+            {
+                return Result.Failure<Tenant>("This company is not entitled to configure WhatsApp.");
+            }
 
             var oldValues = new
             {
@@ -198,8 +414,9 @@ public class TenantService : ITenantService
         if (string.IsNullOrWhiteSpace(dto.OwnerFullName) || string.IsNullOrWhiteSpace(dto.OwnerEmail) || string.IsNullOrWhiteSpace(dto.OwnerPassword))
             return Result.Failure<(Tenant, User)>("OwnerFullName, OwnerEmail, and OwnerPassword are required.");
 
-        if (dto.OwnerPassword.Length < 8)
-            return Result.Failure<(Tenant, User)>("OwnerPassword must be at least 8 characters long.");
+        var passwordError = PasswordSecurity.ValidateNewPassword(dto.OwnerPassword);
+        if (passwordError is not null)
+            return Result.Failure<(Tenant, User)>(passwordError);
 
         var normalizedCode = dto.TenantCode.Trim().ToUpperInvariant();
         var normalizedCurrency = string.IsNullOrWhiteSpace(dto.CurrencyCode) ? "PKR" : dto.CurrencyCode.Trim().ToUpperInvariant();
@@ -249,6 +466,7 @@ public class TenantService : ITenantService
                 StrnNo = string.IsNullOrWhiteSpace(dto.StrnNo) ? null : dto.StrnNo.Trim(),
                 CurrencyCode = normalizedCurrency,
                 IsActive = true,
+                AllowedFeaturesJson = JsonSerializer.Serialize(CompanyEntitlements.NewCompanyDefaults),
                 CreatedAt = DateTimeOffset.UtcNow
             };
 
@@ -311,5 +529,15 @@ public class TenantService : ITenantService
             HashAlgorithmName.SHA256,
             32);
         return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
+    }
+
+    private async Task<bool> IsMasterTenantOwnerAsync(CancellationToken cancellationToken)
+    {
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        return tenantId.HasValue &&
+            string.Equals(_tenantProvider.GetCurrentUserRole(), AppRoles.Owner, StringComparison.OrdinalIgnoreCase) &&
+            await _context.Tenants.AnyAsync(
+                tenant => tenant.Id == tenantId.Value && tenant.IsPlatformTenant,
+                cancellationToken);
     }
 }

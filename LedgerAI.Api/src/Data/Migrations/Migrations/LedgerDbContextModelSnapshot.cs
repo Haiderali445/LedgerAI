@@ -1581,6 +1581,13 @@ namespace LedgerAI.Api.src.Data.Migrations.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AllowedFeaturesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("allowed_features_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<string>("BusinessName")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1603,6 +1610,12 @@ namespace LedgerAI.Api.src.Data.Migrations.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsPlatformTenant")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_platform_tenant");
+
                     b.Property<string>("NtnNo")
                         .HasColumnType("text")
                         .HasColumnName("ntn_no");
@@ -1624,6 +1637,63 @@ namespace LedgerAI.Api.src.Data.Migrations.Migrations
                         .HasName("pk_tenants");
 
                     b.ToTable("tenants", (string)null);
+                });
+
+            modelBuilder.Entity("LedgerAI.Api.Modules.TenantAdmin.TenantPermission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsGranted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_granted");
+
+                    b.Property<string>("PermissionKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("permission_key");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("role");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tenant_permissions");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_tenant_permissions_user_id");
+
+                    b.HasIndex("TenantId", "Role", "PermissionKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_tenant_permissions_role")
+                        .HasFilter("user_id IS NULL");
+
+                    b.HasIndex("TenantId", "UserId", "PermissionKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_tenant_permissions_user")
+                        .HasFilter("user_id IS NOT NULL");
+
+                    b.ToTable("tenant_permissions", (string)null);
                 });
 
             modelBuilder.Entity("LedgerAI.Api.Modules.TenantAdmin.User", b =>
@@ -2229,6 +2299,26 @@ namespace LedgerAI.Api.src.Data.Migrations.Migrations
                     b.Navigation("Tenant");
 
                     b.Navigation("Warehouse");
+                });
+
+            modelBuilder.Entity("LedgerAI.Api.Modules.TenantAdmin.TenantPermission", b =>
+                {
+                    b.HasOne("LedgerAI.Api.Modules.TenantAdmin.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tenant_permissions_tenants_tenant_id");
+
+                    b.HasOne("LedgerAI.Api.Modules.TenantAdmin.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_tenant_permissions_users_user_id");
+
+                    b.Navigation("Tenant");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("LedgerAI.Api.Modules.TenantAdmin.User", b =>

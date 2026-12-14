@@ -10,6 +10,13 @@ public interface IAuthService
         Guid? headerTenantId = null,
         CancellationToken cancellationToken = default);
 
+    Task<Result<bool>> ChangePasswordAsync(
+        Guid tenantId,
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default);
+
     Task<Result<AuthUserDto>> GetMeAsync(
         Guid tenantId,
         Guid userId,
