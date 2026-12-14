@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/Button';
 
@@ -27,13 +27,13 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-[400px] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-slate-900 border border-rose-500/30 rounded-2xl p-6 text-center shadow-xl">
-            <div className="inline-flex p-3 rounded-2xl bg-rose-500/10 text-rose-400 mb-4">
-              <AlertTriangle className="w-8 h-8" />
+        <div className="min-h-[400px] flex items-center justify-center p-6 bg-canvas text-ink-primary">
+          <div className="max-w-md w-full bg-surface border border-status-danger/30 rounded-lg p-6 text-center shadow-card">
+            <div className="inline-flex p-3 rounded-md bg-status-dangerBg text-status-danger mb-4">
+              <AlertTriangle className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-bold text-white mb-2">Something went wrong</h2>
-            <p className="text-sm text-slate-400 mb-4">
+            <h2 className="text-lg font-bold text-ink-primary mb-2">Something went wrong</h2>
+            <p className="text-xs text-ink-muted mb-4">
               {this.state.error?.message || 'An unexpected runtime error occurred.'}
             </p>
             <Button

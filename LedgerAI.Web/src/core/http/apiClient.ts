@@ -28,11 +28,14 @@ apiClient.interceptors.request.use(
       timedConfig.headers.Authorization = `Bearer ${token}`;
     }
 
-    // Attach Active Tenant ID
-    const tenantId =
-      (typeof window !== 'undefined' ? localStorage.getItem('ledgerai_tenant_id') : null) || env.defaultTenantId;
-    if (tenantId) {
-      timedConfig.headers['X-Tenant-Id'] = tenantId;
+    const requestPath = (timedConfig.url || '').split('?')[0];
+    const isLoginRequest = /(?:^|\/)(?:api\/)?auth\/login\/?$/.test(requestPath);
+    if (!isLoginRequest && !timedConfig.headers['X-Tenant-Id']) {
+      const tenantId =
+        (typeof window !== 'undefined' ? localStorage.getItem('ledgerai_tenant_id') : null) || env.defaultTenantId;
+      if (tenantId) {
+        timedConfig.headers['X-Tenant-Id'] = tenantId;
+      }
     }
 
     // Dev-only request logging
