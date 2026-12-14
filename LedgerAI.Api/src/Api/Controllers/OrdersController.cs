@@ -195,7 +195,18 @@ public class OrdersController : ControllerBase
         AiConfidenceScore = order.AiConfidenceScore,
         RequiresApproval = order.RequiresApproval,
         ApprovalReason = order.ApprovalReason,
-        CreatedAt = order.CreatedAt
+        CreatedAt = order.CreatedAt,
+        Items = order.Items.Select(item => new OrderItemDto
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            WarehouseId = item.WarehouseId,
+            BatchId = item.BatchId,
+            OrderedUnitId = item.OrderedUnitId,
+            OrderedQuantity = item.OrderedQuantity,
+            OrderedUnitPrice = item.OrderedUnitPrice,
+            TotalPrice = item.TotalPrice
+        }).ToList()
     };
 
     private static StockReservationDto MapToDto(StockReservation reservation) => new()

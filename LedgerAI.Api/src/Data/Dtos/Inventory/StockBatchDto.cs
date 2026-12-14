@@ -10,5 +10,6 @@ public class StockBatchDto
     public decimal QuantityOnHand { get; set; }
     public decimal QuantityReserved { get; set; }
     public decimal QuantityAvailable => QuantityOnHand - QuantityReserved;
+    public DateOnly? ManufacturedAt { get; set; }
     public DateOnly? ExpiresAt { get; set; }
 }

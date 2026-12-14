@@ -19,4 +19,17 @@ public class InvoiceDto
     public decimal BalanceDue { get; set; }
     public DateOnly? DueDate { get; set; }
     public DateTimeOffset IssuedAt { get; set; }
+    public List<InvoiceItemDto> Items { get; set; } = new();
+}
+
+public class InvoiceItemDto
+{
+    public Guid Id { get; set; }
+    public Guid ProductId { get; set; }
+    public Guid WarehouseId { get; set; }
+    public Guid BatchId { get; set; }
+    public Guid UnitId { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal LineTotal { get; set; }
 }

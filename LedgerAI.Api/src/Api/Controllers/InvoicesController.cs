@@ -199,7 +199,18 @@ public class InvoicesController : ControllerBase
         AmountPaid = invoice.AmountPaid,
         BalanceDue = invoice.BalanceDue,
         DueDate = invoice.DueDate,
-        IssuedAt = invoice.IssuedAt
+        IssuedAt = invoice.IssuedAt,
+        Items = invoice.Items.Select(item => new InvoiceItemDto
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            WarehouseId = item.WarehouseId,
+            BatchId = item.BatchId,
+            UnitId = item.UnitId,
+            Quantity = item.Quantity,
+            UnitPrice = item.UnitPrice,
+            LineTotal = item.LineTotal
+        }).ToList()
     };
 
     private static LedgerEntryDto MapToDto(LedgerEntry entry) => new()

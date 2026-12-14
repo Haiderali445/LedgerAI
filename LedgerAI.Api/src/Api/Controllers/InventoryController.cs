@@ -297,6 +297,7 @@ public class InventoryController : ControllerBase
         UnitCost = batch.UnitCost,
         QuantityOnHand = batch.QuantityOnHand,
         QuantityReserved = batch.QuantityReserved,
+        ManufacturedAt = batch.ManufacturedAt,
         ExpiresAt = batch.ExpiresAt
     };
 

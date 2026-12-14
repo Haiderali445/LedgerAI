@@ -763,10 +763,11 @@ X-Correlation-ID: {{$guid}}
 ###
 # Phase 2: JWT Authentication, Company Management & Granular Permissions (Master Tenant: MASTER-PKR)
 
-# 0. Register a brand-new company/tenant + initial Owner user (public, returns JWT)
+# 0. Register a brand-new company/tenant + initial Owner user (requires platform provisioning key)
 POST {{LedgerAI.Api_HostAddress}}/api/company/register
 Content-Type: application/json
 Accept: application/json
+X-Provisioning-Key: {{TenantProvisioningKey}}
 
 {
   "tenantCode": "DEMO-PKR",
@@ -891,3 +892,81 @@ X-Tenant-Id: {{MasterTenantId}}
     { "permissionKey": "inventory.adjust", "isGranted": true }
   ]
 }
+
+###
+# Platform company administration (replace variables with IDs from the platform company list)
+
+@CompanyId = {{CompanyId}}
+@CompanyUserId = {{CompanyUserId}}
+
+GET {{LedgerAI.Api_HostAddress}}/api/company/platform/companies
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "businessName": "Example Workspace",
+  "domainSlug": "example-workspace",
+  "whatsAppPhoneNumberId": null,
+  "ntnNo": null,
+  "strnNo": null,
+  "currencyCode": "PKR"
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "userCode": "{{NewUserCode}}",
+  "fullName": "Example Staff Member",
+  "email": "{{NewUserEmail}}",
+  "role": "Operator",
+  "password": "{{InitialPassword}}",
+  "isActive": true
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users/{{CompanyUserId}}
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users/{{CompanyUserId}}/reset-password
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "newPassword": "{{NewPassword}}"
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/audit?limit=100
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}

@@ -9,8 +9,13 @@ public class ProductDto
     public string? CategoryName { get; set; }
     public Guid BaseUnitId { get; set; }
     public string? BaseUnitCode { get; set; }
+    public Guid? SecondaryUnitId { get; set; }
+    public decimal PackSize { get; set; }
+    public string? Barcode { get; set; }
     public decimal DefaultSalesPrice { get; set; }
     public decimal DefaultPurchasePrice { get; set; }
     public decimal MinimumStock { get; set; }
+    public bool IsService { get; set; }
     public bool IsActive { get; set; }
+    public string? AttributesJson { get; set; }
 }

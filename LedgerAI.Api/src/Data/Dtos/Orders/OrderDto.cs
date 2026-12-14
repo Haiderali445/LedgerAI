@@ -15,4 +15,17 @@ public class OrderDto
     public bool RequiresApproval { get; set; }
     public string? ApprovalReason { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public List<OrderItemDto> Items { get; set; } = new();
+}
+
+public class OrderItemDto
+{
+    public Guid Id { get; set; }
+    public Guid ProductId { get; set; }
+    public Guid WarehouseId { get; set; }
+    public Guid? BatchId { get; set; }
+    public Guid OrderedUnitId { get; set; }
+    public decimal OrderedQuantity { get; set; }
+    public decimal OrderedUnitPrice { get; set; }
+    public decimal TotalPrice { get; set; }
 }
