@@ -34,7 +34,7 @@ This repository is organized as a single modular monolith containing all design 
 | **Team Execution Plan & Sprint Roadmap** | [`Docs/Pdfs/LedgerAI_Team_Execution_Plan.pdf`](Docs/Pdfs/LedgerAI_Team_Execution_Plan.pdf) | Sprint execution milestones, responsibilities, deliverables, and timeline. |
 | **Final Year Project Proposal (Approved)** | [`Docs/Pdfs/PROPOSL _final_ledgerai.pdf`](Docs/Pdfs/PROPOSL%20_final_ledgerai.pdf) | University of Gujrat approved proposal document establishing project background, problem statement, and scope. |
 | **Backend API Host Setup & Manifest** | [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md) | .NET 9 Web API setup, launch profiles, NuGet manifest, and endpoint verification guide. |
-| **Frontend Web App (POS & ERP PWA)** | [`LedgerAI.Web/README.md`](LedgerAI.Web/README.md) | React 18+ TypeScript Vite PWA: POS, Orders, `00`/`01` Invoices (Thermal 80mm & A4), Inventory, Accounts/Ledger, Company/Platform, and AI Co-Pilot. |
+| **Frontend Web App** | [`LedgerAI.Web/README.md`](LedgerAI.Web/README.md) | React 18 + TypeScript landing page and early-access experience, with wholesale workflow and ERP product previews. |
 | **Production Deployment Configs** | [`netlify.toml`](netlify.toml) / [`vercel.json`](vercel.json) | Ready-to-deploy configurations for Netlify and Vercel with SPA rewrite rules. |
 | **Team Contributions & Guidelines** | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Authorship, Git branching standards, PR conventions, and engineering guidelines. |
 
@@ -427,7 +427,7 @@ LedgerAI/                                           # Root Repository Directory 
 └── LedgerAI.Web/                                   # React 18+ Vite TypeScript Web App & Client Gateway
     ├── README.md                                   # Frontend Setup, Architecture & Component Manifest
     ├── package.json                                # Scripts, Dependencies (React, Lucide, Tailwind, Axios, Supabase)
-    ├── tailwind.config.ts                          # Obsidian/Navy palette (#070B14, #0B1120) & brand tokens
+    ├── tailwind.config.ts                          # Tailwind styling configuration
     ├── vite.config.ts                              # Vite bundler configuration
     ├── index.html                                  # App shell with Plus Jakarta Sans & JetBrains Mono fonts
     │
@@ -436,12 +436,13 @@ LedgerAI/                                           # Root Repository Directory 
         │   ├── helper/
         │   │   └── ErrorBoundary.tsx               # Top-level React error boundary
         │   ├── landing/                            # Modular landing components
-        │   │   ├── Navbar.tsx                      # Sticky glass navigation bar
-        │   │   ├── HeroSection.tsx                 # Short, punchy hero ("Where Sales Meets AI Automation")
-        │   │   ├── ArrowedWorkflowSection.tsx      # 5-step arrowed flow diagram with scenario toggles
-        │   │   ├── BenefitsSection.tsx             # 5 scannable Problems Saved -> Business Benefits cards
-        │   │   ├── ProductPreviewSection.tsx       # Interactive real-UI preview frame
-        │   │   └── ClosingCtaFooter.tsx            # Closing CTA card & business SaaS footer
+        │   │   ├── Navbar.tsx                      # Public navigation and portal links
+        │   │   ├── HeroSection.tsx                 # Landing page introduction
+        │   │   ├── ArrowedWorkflowSection.tsx      # Order intake and review examples
+        │   │   ├── BenefitsSection.tsx             # Capabilities and portal gateways
+        │   │   ├── ProductPreviewSection.tsx       # POS and WhatsApp product previews
+        │   │   ├── WarehouseDesktopSection.tsx     # Warehouse and billing preview
+        │   │   └── ClosingCtaFooter.tsx            # Waitlist links and footer
         │   └── ui/                                 # Reusable UI primitives (Badge, Button, Card, Input, Modal)
         ├── contracts/                              # TypeScript contracts matching .NET 9 DTOs & DB schemas
         ├── core/
@@ -810,12 +811,12 @@ This monolith implementation traces directly to the requirements in [`Docs/Pdfs/
 | `Microsoft.EntityFrameworkCore.Design` | `9.0.2` | EF Core migration tooling (`dotnet ef migrations add`) |
 | `Microsoft.AspNetCore.SignalR` | *Built-in* | Real-time WebSocket hub (`LedgerHub`) for live telemetry and notifications |
 
-### Frontend (`LedgerAI.Web` — React 18+ Vite PWA)
+### Frontend (`LedgerAI.Web` — React 18 + TypeScript + Vite)
 * **Framework:** React 18+ with TypeScript 5.7 and Vite 6.1
-* **Styling:** Tailwind CSS 3.4 with custom obsidian/navy surface palette (`#070B14`, `#0B1120`) and Lucide React Icons
+* **Styling:** Tailwind CSS 3.4 with a white and slate editorial palette, emerald accents, and a deep forest contrast section
 * **Data Access Layer:** Tri-source `BaseRepository<T>` supporting `'mock'`, `.NET 9 API` (`Axios`), and `Supabase` with automatic failover
 * **Telemetry & Logging:** Dev-only HTTP/repository logger strictly gated by `import.meta.env.DEV`
-* **Core Active Pages:** `/` (Master Landing with Arrowed Workflows & Real-UI Preview) and `/coming-soon` (Join Waitlist & Roadmap Inspector)
+* **Routes:** `/` (wholesale product landing page) and `/coming-soon` (waitlist and module previews); see [`LedgerAI.Web/README.md`](LedgerAI.Web/README.md) for router redirects and gateway-link details
 
 ---
 
