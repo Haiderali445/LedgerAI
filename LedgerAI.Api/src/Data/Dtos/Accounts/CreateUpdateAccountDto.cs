@@ -1,7 +1,7 @@
 using LedgerAI.Api.Core.Enums;
 
 namespace LedgerAI.Api.Data.Dtos.Accounts;
-
+ 
 public class CreateAccountDto
 {
     public string AccountCode { get; set; } = string.Empty;

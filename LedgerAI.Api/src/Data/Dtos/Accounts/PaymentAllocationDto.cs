@@ -1,5 +1,5 @@
 namespace LedgerAI.Api.Data.Dtos.Accounts;
-
+ 
 public class PaymentAllocationDto
 {
     public Guid Id { get; set; }

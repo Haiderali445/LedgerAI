@@ -1,6 +1,6 @@
 namespace LedgerAI.Api.Data.Dtos.Accounts;
 
-public class LedgerEntryDto
+ public class LedgerEntryDto
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }

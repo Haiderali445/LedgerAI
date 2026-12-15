@@ -22,7 +22,7 @@ public class AccountsController : ControllerBase
         _accountService = accountService;
         _ledgerLifecycleService = ledgerLifecycleService;
         _logger = logger;
-    }
+    } 
 
     [HttpGet]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<AccountDto>>>> GetAccounts(CancellationToken cancellationToken)

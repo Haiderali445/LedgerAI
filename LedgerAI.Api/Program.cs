@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Scalar.AspNetCore;
+using Scalar.AspNetCore; 
 using LedgerAI.Api.AI.Agents;
 using LedgerAI.Api.AI.Monitoring;
 using LedgerAI.Api.AI.Pipelines;
@@ -104,9 +104,9 @@ app.Use(async (context, next) =>
     using var tenantScope = LogContext.PushProperty("TenantId", tenantId ?? "none");
     using var correlationScope = LogContext.PushProperty("CorrelationId", correlationId);
     await next(context);
-});
+}); 
 
-app.UseSerilogRequestLogging(options =>
+app.UseSerilogRequestLogging(options => 
 {
     options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
     {
