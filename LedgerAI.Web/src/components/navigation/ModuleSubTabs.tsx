@@ -19,7 +19,8 @@ export interface ModuleSubTabsProps {
  */
 export const ModuleSubTabs: React.FC<ModuleSubTabsProps> = ({ tabs, className }) => {
   return (
-    <div
+    <nav
+      aria-label="Module navigation"
       className={cn(
         'flex items-center gap-1 border-b border-borderSubtle pb-2 overflow-x-auto',
         className
@@ -45,22 +46,8 @@ export const ModuleSubTabs: React.FC<ModuleSubTabsProps> = ({ tabs, className })
           );
         }
 
-        return (
-          <button
-            key={tab.label}
-            type="button"
-            onClick={tab.onClick}
-            className={cn(
-              'px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors',
-              tab.active
-                ? 'bg-pine text-ink-inverse'
-                : 'text-ink-secondary hover:text-ink-primary hover:bg-elevated'
-            )}
-          >
-            {tab.label}
-          </button>
-        );
+        return null;
       })}
-    </div>
+    </nav>
   );
 };

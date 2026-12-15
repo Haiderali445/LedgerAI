@@ -1,25 +1,29 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
   BookOpenCheck,
   Bot,
   Boxes,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   FileSpreadsheet,
   Inbox,
   LayoutDashboard,
   type LucideIcon,
   Menu,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  ShoppingCart,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
-import { ROUTES } from '@/constants/routes';
+import { ROUTE_METADATA, ROUTES } from '@/constants/routes';
 import { APP_ENTITLEMENTS, APP_PERMISSIONS } from '@/constants/permissions';
 import { NAV_SHORTCUTS, SHORTCUTS } from '@/constants/shortcuts';
 import { useHotkeys } from '@/core/keyboard/useHotkeys';
@@ -43,6 +47,23 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
+interface NavChild {
+  to: string;
+  label: string;
+}
+
+interface NavItemConfig {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  shortcut: string;
+  combo: string;
+  entitlement?: string;
+  permission?: string;
+  visible?: boolean;
+  children?: NavChild[];
+}
+
 export const AppShell: React.FC<AppShellProps> = ({
   pageTitle,
   moduleLabel,
@@ -50,26 +71,35 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem(RAIL_STORAGE_KEY) === 'true';
   });
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    Catalog: true,
+    Inventory: true,
+    Accounts: true,
+  });
   const [ledgeOpen, setLedgeOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [commandOpen, setCommandOpen] = useState(false);
   const commandInputRef = useRef<HTMLInputElement>(null);
   const isOnline = useOnlineStatus();
   const tenant = useTenant();
   const { user, hasEntitlement, hasPermission } = useAuth();
-  const isPlatformOwner = user?.isPlatformTenant === true &&
-    user.role.toLowerCase() === UserRole.Owner.toLowerCase();
-  const canOpenCompanyWorkspace = isPlatformOwner ||
+
+  const isPlatformOwner =
+    user?.isPlatformTenant === true && user.role.toLowerCase() === UserRole.Owner.toLowerCase();
+  const canOpenCompanyWorkspace =
+    isPlatformOwner ||
     user?.role.toLowerCase() === UserRole.Owner.toLowerCase() ||
     user?.role.toLowerCase() === UserRole.Admin.toLowerCase();
-  const canAccessCatalog = hasEntitlement(APP_ENTITLEMENTS.CATALOG) &&
-    hasPermission(APP_PERMISSIONS.CATALOG_VIEW);
-  const canAccessInventory = hasEntitlement(APP_ENTITLEMENTS.INVENTORY) &&
-    hasPermission(APP_PERMISSIONS.INVENTORY_VIEW);
+  const canAccessCatalog =
+    hasEntitlement(APP_ENTITLEMENTS.CATALOG) && hasPermission(APP_PERMISSIONS.CATALOG_VIEW);
+  const canAccessInventory =
+    hasEntitlement(APP_ENTITLEMENTS.INVENTORY) && hasPermission(APP_PERMISSIONS.INVENTORY_VIEW);
 
   const toggleRail = () => {
     setRailCollapsed((prev) => {
@@ -81,47 +111,104 @@ export const AppShell: React.FC<AppShellProps> = ({
     });
   };
 
-  const navSections: Array<{
-    label: string;
-    items: Array<{
-      to: string;
-      label: string;
-      icon: LucideIcon;
-      shortcut: string;
-      combo: string;
-      entitlement?: string;
-      entitlements?: string[];
-      permission?: string;
-      permissions?: string[];
-      visible?: boolean;
-    }>;
-  }> = useMemo(
-    () => {
-      const sections: Array<{
-        label: string;
-        items: Array<{
-          to: string;
-          label: string;
-          icon: LucideIcon;
-          shortcut: string;
-          combo: string;
-          entitlement?: string;
-          entitlements?: string[];
-          permission?: string;
-          permissions?: string[];
-          visible?: boolean;
-        }>;
-      }> = [
+  const toggleGroup = (label: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
+
+  const navSections = useMemo(() => {
+    const sections: Array<{ label: string; items: NavItemConfig[] }> = [
       {
         label: 'Operations',
         items: [
           {
+            to: ROUTES.APP.POS,
+            label: 'POS',
+            icon: ShoppingCart,
+            shortcut: NAV_SHORTCUTS.DASHBOARD.label,
+            combo: NAV_SHORTCUTS.DASHBOARD.combo,
+            entitlement: APP_ENTITLEMENTS.ORDERS,
+            permission: APP_PERMISSIONS.ORDERS_VIEW,
+          },
+          {
+            to: ROUTES.APP.ORDERS,
+            label: 'Orders',
+            icon: ClipboardList,
+            shortcut: NAV_SHORTCUTS.ORDERS.label,
+            combo: NAV_SHORTCUTS.ORDERS.combo,
+            entitlement: APP_ENTITLEMENTS.ORDERS,
+            permission: APP_PERMISSIONS.ORDERS_VIEW,
+          },
+          {
+            to: ROUTES.APP.INVOICES,
+            label: 'Invoices',
+            icon: FileSpreadsheet,
+            shortcut: NAV_SHORTCUTS.INVOICES.label,
+            combo: NAV_SHORTCUTS.INVOICES.combo,
+            entitlement: APP_ENTITLEMENTS.INVOICING,
+            permission: APP_PERMISSIONS.INVOICES_VIEW,
+          },
+          {
+            to: ROUTES.APP.CATALOG_PRODUCTS,
+            label: 'Catalog',
+            icon: Package,
+            shortcut: NAV_SHORTCUTS.CATALOG_INVENTORY.label,
+            combo: NAV_SHORTCUTS.CATALOG_INVENTORY.combo,
+            entitlement: APP_ENTITLEMENTS.CATALOG,
+            permission: APP_PERMISSIONS.CATALOG_VIEW,
+            visible: canAccessCatalog,
+            children: [
+              { to: ROUTES.APP.CATALOG_PRODUCTS, label: 'Products' },
+              { to: ROUTES.APP.CATALOG_CATEGORIES, label: 'Categories' },
+              { to: ROUTES.APP.CATALOG_UOM, label: 'Units of Measure' },
+            ],
+          },
+          {
+            to: ROUTES.APP.INVENTORY_STOCK,
+            label: 'Inventory',
+            icon: Boxes,
+            shortcut: '',
+            combo: '',
+            entitlement: APP_ENTITLEMENTS.INVENTORY,
+            permission: APP_PERMISSIONS.INVENTORY_VIEW,
+            visible: canAccessInventory,
+            children: [
+              { to: ROUTES.APP.INVENTORY_STOCK, label: 'Stock Summary' },
+              { to: ROUTES.APP.INVENTORY_BATCHES, label: 'Stock Batches' },
+              { to: ROUTES.APP.INVENTORY_MOVEMENTS, label: 'Stock Movements' },
+              { to: ROUTES.APP.INVENTORY_WAREHOUSES, label: 'Warehouses' },
+            ],
+          },
+        ],
+      },
+      {
+        label: 'Finance',
+        items: [
+          {
+            to: ROUTES.APP.ACCOUNTS,
+            label: 'Accounts',
+            icon: BookOpenCheck,
+            shortcut: NAV_SHORTCUTS.ACCOUNTS.label,
+            combo: NAV_SHORTCUTS.ACCOUNTS.combo,
+            entitlement: APP_ENTITLEMENTS.CREDIT_LEDGER,
+            permission: APP_PERMISSIONS.ACCOUNTS_VIEW,
+            children: [
+              { to: ROUTES.APP.ACCOUNTS, label: 'Accounts' },
+              { to: ROUTES.APP.ACCOUNTS_CATEGORIES, label: 'Account Categories' },
+              { to: ROUTES.APP.ACCOUNTS_LEDGER, label: 'Ledger' },
+            ],
+          },
+          {
             to: ROUTES.APP.DASHBOARD,
             label: 'Dashboard',
             icon: LayoutDashboard,
-            shortcut: NAV_SHORTCUTS.DASHBOARD.label,
-            combo: NAV_SHORTCUTS.DASHBOARD.combo,
+            shortcut: '',
+            combo: '',
           },
+        ],
+      },
+      {
+        label: 'Intelligence',
+        items: [
           {
             to: ROUTES.APP.COMMAND_CENTER,
             label: 'Command Center',
@@ -138,51 +225,6 @@ export const AppShell: React.FC<AppShellProps> = ({
             entitlement: APP_ENTITLEMENTS.AI,
           },
           {
-            to: ROUTES.APP.ORDERS,
-            label: 'Orders',
-            icon: ClipboardList,
-            shortcut: NAV_SHORTCUTS.ORDERS.label,
-            combo: NAV_SHORTCUTS.ORDERS.combo,
-            entitlement: APP_ENTITLEMENTS.ORDERS,
-            permission: APP_PERMISSIONS.ORDERS_VIEW,
-          },
-          {
-            to: canAccessCatalog ? ROUTES.APP.CATALOG : ROUTES.APP.INVENTORY,
-            label: 'Catalog & Inventory',
-            icon: Boxes,
-            shortcut: NAV_SHORTCUTS.CATALOG_INVENTORY.label,
-            combo: NAV_SHORTCUTS.CATALOG_INVENTORY.combo,
-            visible: canAccessCatalog || canAccessInventory,
-          },
-        ],
-      },
-      {
-        label: 'Finance',
-        items: [
-          {
-            to: ROUTES.APP.ACCOUNTS,
-            label: 'Accounts',
-            icon: BookOpenCheck,
-            shortcut: NAV_SHORTCUTS.ACCOUNTS.label,
-            combo: NAV_SHORTCUTS.ACCOUNTS.combo,
-            entitlement: APP_ENTITLEMENTS.CREDIT_LEDGER,
-            permission: APP_PERMISSIONS.ACCOUNTS_VIEW,
-          },
-          {
-            to: ROUTES.APP.INVOICES,
-            label: 'Invoices',
-            icon: FileSpreadsheet,
-            shortcut: NAV_SHORTCUTS.INVOICES.label,
-            combo: NAV_SHORTCUTS.INVOICES.combo,
-            entitlement: APP_ENTITLEMENTS.INVOICING,
-            permission: APP_PERMISSIONS.INVOICES_VIEW,
-          },
-        ],
-      },
-      {
-        label: 'Intelligence',
-        items: [
-          {
             to: ROUTES.APP.AUDIT,
             label: 'Audit & Reports',
             icon: BarChart3,
@@ -191,33 +233,57 @@ export const AppShell: React.FC<AppShellProps> = ({
           },
         ],
       },
-      ];
-      return sections.map((section) => ({
+    ];
+
+    return sections
+      .map((section) => ({
         ...section,
-        items: section.items.filter((item) =>
-        item.visible !== false &&
-        (!item.entitlement || hasEntitlement(item.entitlement)) &&
-        (!item.entitlements || item.entitlements.some(hasEntitlement)) &&
-        (!item.permission || hasPermission(item.permission)) &&
-        (!item.permissions || item.permissions.some(hasPermission))
+        items: section.items.filter(
+          (item) =>
+            item.visible !== false &&
+            (!item.entitlement || hasEntitlement(item.entitlement)) &&
+            (!item.permission || hasPermission(item.permission))
         ),
-      })).filter((section) => section.items.length > 0);
-    },
-    [canAccessCatalog, canAccessInventory, hasEntitlement, hasPermission]
-  );
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [canAccessCatalog, canAccessInventory, hasEntitlement, hasPermission]);
+
+  const commandResults = useMemo(() => {
+    const q = commandQuery.trim().toLowerCase();
+    const searchable = ROUTE_METADATA.filter(
+      (meta) => meta.layout !== 'auth' && !meta.path.includes(':')
+    );
+    if (!q) return searchable.slice(0, 8);
+    return searchable
+      .filter(
+        (meta) =>
+          meta.title.toLowerCase().includes(q) ||
+          meta.module.toLowerCase().includes(q) ||
+          meta.path.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [commandQuery]);
+
+  const navigateFromCommand = (path: string) => {
+    navigate(path);
+    setCommandQuery('');
+    setCommandOpen(false);
+    commandInputRef.current?.blur();
+  };
 
   const hotkeyBindings = useMemo(
     () => [
-      // Live F1-F10 module navigation shortcuts (ignored inside inputs)
       ...navSections.flatMap((section) =>
-        section.items.map((item) => ({
-          combo: item.combo,
-          allowInInputs: false,
-          handler: () => {
-            navigate(item.to);
-            setSidebarOpen(false);
-          },
-        }))
+        section.items
+          .filter((item) => item.combo)
+          .map((item) => ({
+            combo: item.combo,
+            allowInInputs: false,
+            handler: () => {
+              navigate(item.to);
+              setSidebarOpen(false);
+            },
+          }))
       ),
       {
         combo: SHORTCUTS.COMMAND_PALETTE.combo,
@@ -225,6 +291,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         handler: () => {
           commandInputRef.current?.focus();
           commandInputRef.current?.select();
+          setCommandOpen(true);
         },
       },
       {
@@ -244,6 +311,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           if (document.activeElement === commandInputRef.current) {
             commandInputRef.current?.blur();
           }
+          setCommandOpen(false);
           setLedgeOpen(false);
           setSidebarOpen(false);
         },
@@ -258,7 +326,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     <div className="flex flex-col h-full bg-pine text-ink-inverse">
       <div
         className={cn(
-          'h-14 flex items-center border-b border-parchment/15 shrink-0',
+          'h-16 flex items-center border-b border-parchment/15 shrink-0',
           isCollapsed ? 'justify-center px-2' : 'justify-between px-4'
         )}
       >
@@ -269,8 +337,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
             <div className="min-w-0">
               <p className="font-heading font-bold text-sm tracking-tight truncate">LedgerAI</p>
-              <p className="text-[10px] font-mono text-ink-inverse/70 truncate">
-                Tenant: {tenant.tenantCode} · PKR
+              <p className="text-[10px] font-mono text-ink-inverse/80 truncate">
+                {tenant.companyName || tenant.tenantCode}
               </p>
             </div>
           </div>
@@ -309,51 +377,83 @@ export const AppShell: React.FC<AppShellProps> = ({
               </p>
             )}
             <div className="space-y-0.5">
-              {section.items.map((item) => (
-                <ModuleNavItem
-                  key={item.to}
-                  to={item.to}
-                  label={item.label}
-                  icon={item.icon}
-                  shortcut={item.shortcut}
-                  collapsed={isCollapsed}
-                  onClick={() => setSidebarOpen(false)}
-                />
-              ))}
+              {section.items.map((item) => {
+                if (item.children && !isCollapsed) {
+                  const isOpen = expandedGroups[item.label] ?? true;
+                  const groupActive = item.children.some((c) => location.pathname.startsWith(c.to));
+                  const Icon = item.icon;
+                  return (
+                    <div key={item.label} className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(item.label)}
+                        aria-expanded={isOpen}
+                        className={cn(
+                          'w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium transition-colors',
+                          groupActive
+                            ? 'bg-surface/15 text-ink-inverse border border-parchment/20'
+                            : 'text-ink-inverse/80 hover:text-ink-inverse hover:bg-surface/10 border border-transparent'
+                        )}
+                      >
+                        <span className="flex items-center gap-2.5 truncate">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {isOpen ? (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                        )}
+                      </button>
+                      {isOpen && (
+                        <div className="ml-4 pl-2.5 border-l border-parchment/15 space-y-0.5">
+                          {item.children.map((child) => (
+                            <NavLink
+                              key={child.to}
+                              to={child.to}
+                              onClick={() => setSidebarOpen(false)}
+                              className={({ isActive }) =>
+                                cn(
+                                  'block px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors',
+                                  isActive
+                                    ? 'bg-surface/15 text-ink-inverse'
+                                    : 'text-ink-inverse/75 hover:text-ink-inverse hover:bg-surface/10'
+                                )
+                              }
+                            >
+                              {child.label}
+                            </NavLink>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <ModuleNavItem
+                    key={item.to}
+                    to={item.to}
+                    label={item.label}
+                    icon={item.icon}
+                    shortcut={item.shortcut}
+                    collapsed={isCollapsed}
+                    onClick={() => setSidebarOpen(false)}
+                  />
+                );
+              })}
             </div>
           </div>
         ))}
       </nav>
-
-      <div className={cn('border-t border-parchment/15 text-xs shrink-0', isCollapsed ? 'p-2' : 'p-3')}>
-        {isCollapsed ? (
-          <div
-            title={`${user?.fullName || 'Guest'} · ${user?.role || 'Viewer'}`}
-            className="mx-auto flex h-9 w-9 items-center justify-center rounded-md border border-parchment/15 bg-surface/10 font-mono text-[11px] font-semibold text-ink-inverse"
-          >
-            {(user?.fullName || 'GU').slice(0, 2).toUpperCase()}
-          </div>
-        ) : (
-          <div className="rounded-md bg-surface/10 border border-parchment/15 px-3 py-2">
-            <div className="min-w-0">
-              <p className="font-medium text-ink-inverse truncate">
-                {user?.fullName || 'Workspace Preview'}
-              </p>
-              <p className="text-[11px] font-mono text-ink-inverse/70 truncate">
-                {user?.role || 'Owner'} · {tenant.companyName}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] text-ink-primary flex">
+    <div className="min-h-screen bg-canvas text-ink-primary flex">
       <a
         href="#main-content"
-        className="sr-only absolute left-3 top-3 z-50 rounded-md bg-white px-4 py-2 text-sm font-semibold text-[#113829] focus:not-sr-only focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#113829]"
+        className="sr-only absolute left-3 top-3 z-50 rounded-md bg-surface px-4 py-2 text-sm font-semibold text-pine focus:not-sr-only focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine"
       >
         Skip to content
       </a>
@@ -376,7 +476,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="min-h-16 bg-white border-b border-stone-200 shadow-sm px-4 lg:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+        <header className="min-h-16 bg-surface border-b border-borderSubtle shadow-card px-4 lg:px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -388,38 +488,78 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
             <div className="min-w-0">
               <p className="text-[10px] font-mono uppercase tracking-wider text-ink-muted truncate">
-                {moduleLabel}
+                {moduleLabel} · {tenant.tenantCode}
               </p>
               <h1 className="text-sm sm:text-base font-bold text-ink-primary truncate">{pageTitle}</h1>
             </div>
           </div>
 
-          <div className="hidden md:flex items-center flex-1 max-w-md">
+          <div className="hidden md:flex items-center flex-1 max-w-md relative">
             <div className="relative w-full">
               <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={commandInputRef}
                 type="text"
                 value={commandQuery}
-                onChange={(e) => setCommandQuery(e.target.value)}
-                placeholder={primaryInputHint || 'Jump to order, account, product, or invoice...'}
+                onFocus={() => setCommandOpen(true)}
+                onBlur={() => setTimeout(() => setCommandOpen(false), 150)}
+                onChange={(e) => {
+                  setCommandQuery(e.target.value);
+                  setCommandOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && commandResults[0]) {
+                    e.preventDefault();
+                    navigateFromCommand(commandResults[0].path);
+                  }
+                }}
+                placeholder={primaryInputHint || 'Jump to POS, orders, invoices, accounts...'}
+                aria-label="Global workspace search"
                 className="w-full pl-8 pr-16 py-1.5 text-xs rounded-md bg-elevated border border-borderSubtle text-ink-primary placeholder:text-ink-muted focus:outline-none focus:border-pine"
               />
               <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-ink-muted bg-surface border border-borderSubtle px-1.5 py-0.5 rounded-sm">
                 {SHORTCUTS.COMMAND_PALETTE.label}
               </kbd>
             </div>
+            {commandOpen && commandResults.length > 0 && (
+              <ul
+                role="listbox"
+                aria-label="Navigation search results"
+                className="absolute top-full left-0 right-0 mt-1 rounded-md border border-borderStrong bg-surface shadow-drawer py-1 z-50 max-h-72 overflow-y-auto"
+              >
+                {commandResults.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        navigateFromCommand(item.path);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs hover:bg-elevated flex items-center justify-between gap-2"
+                    >
+                      <span className="font-medium text-ink-primary">{item.title}</span>
+                      <span className="text-[10px] font-mono text-ink-muted">{item.module}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
-          <nav aria-label="Workspace switcher" className="order-last flex basis-full items-center justify-center gap-0.5 overflow-x-auto rounded-lg border border-stone-200 bg-stone-50 p-1 md:order-none md:basis-auto">
+          <nav
+            aria-label="Workspace switcher"
+            className="order-last flex basis-full items-center justify-center gap-0.5 overflow-x-auto rounded-lg border border-borderSubtle bg-elevated p-1 md:order-none md:basis-auto"
+          >
             {isPlatformOwner && (
               <NavLink
                 to={ROUTES.APP.PLATFORM}
                 end
-                className={({ isActive }) => cn(
-                  'whitespace-nowrap rounded-md px-2.5 py-1.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#113829]',
-                  isActive ? 'bg-[#113829] text-white' : 'text-stone-700 hover:bg-stone-100'
-                )}
+                className={({ isActive }) =>
+                  cn(
+                    'whitespace-nowrap rounded-md px-2.5 py-1.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine',
+                    isActive ? 'bg-pine text-ink-inverse' : 'text-ink-secondary hover:bg-surface'
+                  )
+                }
               >
                 Platform
               </NavLink>
@@ -428,29 +568,31 @@ export const AppShell: React.FC<AppShellProps> = ({
               <NavLink
                 to={ROUTES.APP.COMPANY_DASHBOARD}
                 end
-                className={({ isActive }) => cn(
-                  'whitespace-nowrap rounded-md px-2.5 py-1.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#113829]',
-                  isActive ? 'bg-[#113829] text-white' : 'text-stone-700 hover:bg-stone-100'
-                )}
+                className={({ isActive }) =>
+                  cn(
+                    'whitespace-nowrap rounded-md px-2.5 py-1.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine',
+                    isActive ? 'bg-pine text-ink-inverse' : 'text-ink-secondary hover:bg-surface'
+                  )
+                }
               >
                 Company
               </NavLink>
             )}
             <NavLink
-              to={ROUTES.APP.DASHBOARD}
+              to={ROUTES.APP.POS}
               end
-              className={({ isActive }) => cn(
-                'whitespace-nowrap rounded-md px-2.5 py-1.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#113829]',
-                isActive ? 'bg-[#113829] text-white' : 'text-stone-700 hover:bg-stone-100'
-              )}
+              className={({ isActive }) =>
+                cn(
+                  'whitespace-nowrap rounded-md px-2.5 py-1.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine',
+                  isActive ? 'bg-pine text-ink-inverse' : 'text-ink-secondary hover:bg-surface'
+                )
+              }
             >
               Operations
             </NavLink>
           </nav>
+
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="hidden rounded-full bg-emerald-100 px-2.5 py-1 text-[9px] font-bold tracking-wider text-emerald-950 sm:inline-flex">
-              OPERATIONS ERP
-            </span>
             <Badge variant={isOnline ? 'success' : 'warning'} size="sm" className="gap-1 font-mono">
               {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
               <span className="hidden sm:inline">{isOnline ? 'Online' : 'Offline'}</span>
@@ -473,7 +615,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 outline-none lg:p-6 min-w-0">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 outline-none lg:p-6 min-w-0">
+          {children}
+        </main>
       </div>
 
       <LedgeDrawerShell isOpen={ledgeOpen} onClose={() => setLedgeOpen(false)} />

@@ -7,7 +7,7 @@ import { ModuleSubTabs } from '@/components/navigation/ModuleSubTabs';
 import { ROUTES } from '@/constants/routes';
 import { accountsApi } from '@/core/api/endpoints/accountsApi';
 import { invoicesApi } from '@/core/api/endpoints/invoicesApi';
-import { RiskTier, normalizeEnumValue } from '@/types/enums';
+import { RISK_TIERS_ORDERED, RiskTier, normalizeEnumValue } from '@/types/enums';
 import type { AccountDto, InvoiceDto } from '@/types/api.types';
 import { formatCurrency } from '@/lib/formatCurrency';
 import { ApiClientError } from '@/core/api/apiClient';
@@ -26,6 +26,14 @@ export const ReportsPage: React.FC = () => {
   const [invoices, setInvoices] = useState<InvoiceDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const toggleRow = (id: string) =>
+    setSelectedIds((curr) => {
+      const next = new Set(curr);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   useEffect(() => {
     let cancelled = false;
@@ -54,7 +62,7 @@ export const ReportsPage: React.FC = () => {
     return { ...bucket, balance };
   }), [openInvoices]);
   const highRiskAccounts = accounts.filter((account) => {
-    const risk = normalizeEnumValue(account.riskTier, Object.values(RiskTier));
+    const risk = normalizeEnumValue(account.riskTier, RISK_TIERS_ORDERED);
     return account.isActive && (risk === RiskTier.High || risk === RiskTier.Critical ||
       (account.creditLimit > 0 && account.currentBalance > account.creditLimit));
   }).sort((a, b) => b.currentBalance - a.currentBalance);
@@ -81,16 +89,16 @@ export const ReportsPage: React.FC = () => {
             {loading && <p role="status" className="mt-3 text-xs text-ink-muted">Loading current report data…</p>}
           </Card>
           <h3 className="text-sm font-bold text-ink-primary">Open invoices</h3>
-          <DataTableShell columns={[{ key: 'invoiceNumber', header: 'Invoice', mono: true }, { key: 'account', header: 'Account' }, { key: 'dueDate', header: 'Due date' }, { key: 'balanceDue', header: 'Balance due', align: 'right', mono: true }, { key: 'days', header: 'Days overdue', align: 'right', mono: true }]} emptyMessage={loading ? 'Loading open invoices…' : 'No invoices have an outstanding balance.'}>
+          <DataTableShell columns={[{ key: 'select', header: '' }, { key: 'invoiceNumber', header: 'Invoice', mono: true }, { key: 'account', header: 'Account' }, { key: 'dueDate', header: 'Due date' }, { key: 'balanceDue', header: 'Balance due', align: 'right', mono: true }, { key: 'days', header: 'Days overdue', align: 'right', mono: true }]} emptyMessage={loading ? 'Loading open invoices…' : 'No invoices have an outstanding balance.'}>
             {openInvoices.map((invoice) => {
               const due = new Date(`${invoice.dueDate ?? invoice.issuedAt.slice(0, 10)}T00:00:00`);
               const daysPastDue = Math.max(0, Math.floor((Date.now() - due.getTime()) / 86_400_000));
-              return <tr key={invoice.id}><td className="px-3 py-2 font-mono">{invoice.invoiceNumber}</td><td className="px-3 py-2">{accounts.find((account) => account.id === invoice.accountId)?.name ?? invoice.accountId}</td><td className="px-3 py-2">{invoice.dueDate ?? 'Not set'}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(invoice.balanceDue)}</td><td className="px-3 py-2 text-right tabular-nums">{daysPastDue}</td></tr>;
+              return <tr key={invoice.id} className={selectedIds.has(invoice.id) ? 'bg-elevated' : undefined}><td className="px-3 py-2"><input type="checkbox" checked={selectedIds.has(invoice.id)} onChange={() => toggleRow(invoice.id)} aria-label={`Select invoice ${invoice.invoiceNumber}`} className="h-4 w-4 accent-pine" /></td><td className="px-3 py-2 font-mono">{invoice.invoiceNumber}</td><td className="px-3 py-2">{accounts.find((account) => account.id === invoice.accountId)?.name ?? invoice.accountId}</td><td className="px-3 py-2">{invoice.dueDate ?? 'Not set'}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(invoice.balanceDue)}</td><td className="px-3 py-2 text-right tabular-nums">{daysPastDue}</td></tr>;
             })}
           </DataTableShell>
           <h3 className="text-sm font-bold text-ink-primary">Credit risk watchlist</h3>
-          <DataTableShell columns={[{ key: 'accountCode', header: 'Account', mono: true }, { key: 'name', header: 'Name' }, { key: 'riskTier', header: 'Risk tier' }, { key: 'currentBalance', header: 'Balance', align: 'right', mono: true }, { key: 'creditLimit', header: 'Credit limit', align: 'right', mono: true }]} emptyMessage="No active accounts are flagged by risk tier or limit exposure.">
-            {highRiskAccounts.map((account) => <tr key={account.id}><td className="px-3 py-2 font-mono">{account.accountCode}</td><td className="px-3 py-2">{account.name}</td><td className="px-3 py-2">{account.riskTier}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(account.currentBalance)}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(account.creditLimit)}</td></tr>)}
+          <DataTableShell columns={[{ key: 'select', header: '' }, { key: 'accountCode', header: 'Account', mono: true }, { key: 'name', header: 'Name' }, { key: 'riskTier', header: 'Risk tier' }, { key: 'currentBalance', header: 'Balance', align: 'right', mono: true }, { key: 'creditLimit', header: 'Credit limit', align: 'right', mono: true }]} emptyMessage="No active accounts are flagged by risk tier or limit exposure.">
+            {highRiskAccounts.map((account) => <tr key={account.id} className={selectedIds.has(account.id) ? 'bg-elevated' : undefined}><td className="px-3 py-2"><input type="checkbox" checked={selectedIds.has(account.id)} onChange={() => toggleRow(account.id)} aria-label={`Select account ${account.name}`} className="h-4 w-4 accent-pine" /></td><td className="px-3 py-2 font-mono">{account.accountCode}</td><td className="px-3 py-2">{account.name}</td><td className="px-3 py-2">{account.riskTier}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(account.currentBalance)}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(account.creditLimit)}</td></tr>)}
           </DataTableShell>
         </div>
       }

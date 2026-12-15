@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, Pencil, Plus } from 'lucide-react';
 import { OverviewLayout } from '@/app/layouts/OverviewLayout';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { DataTableShell } from '@/components/data-table/DataTableShell';
-import { ModuleSubTabs } from '@/components/navigation/ModuleSubTabs';
-import { ROUTES } from '@/constants/routes';
+import { Modal } from '@/components/ui/Modal';
+import { StatusPill } from '@/components/feedback/StatusPill';
+import { LoadingState } from '@/components/feedback/LoadingState';
 import { catalogApi } from '@/core/api/endpoints/catalogApi';
 import { ApiClientError } from '@/core/api/apiClient';
+import { toast } from '@/core/feedback/toastStore';
+import { nextCodeSuggestion } from '@/lib/codeSuggestion';
 import type {
   CategoryDto,
   CreateUpdateCategoryDto,
@@ -16,7 +20,7 @@ import type {
   UnitOfMeasureDto,
 } from '@/types/api.types';
 
-type CatalogTab = 'products' | 'categories' | 'uom';
+export type CatalogSection = 'products' | 'categories' | 'uom';
 
 const emptyProduct = (): CreateUpdateProductDto => ({
   productCode: '',
@@ -48,9 +52,8 @@ function message(error: unknown): string {
     : 'The catalog request failed. Check your connection and try again.';
 }
 
-export const CatalogPage: React.FC = () => {
+export const CatalogPage: React.FC<{ section?: CatalogSection }> = ({ section = 'products' }) => {
   const searchRef = useRef<HTMLInputElement>(null);
-  const [activeTab, setActiveTab] = useState<CatalogTab>('products');
   const [products, setProducts] = useState<ProductDto[]>([]);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [units, setUnits] = useState<UnitOfMeasureDto[]>([]);
@@ -64,6 +67,20 @@ export const CatalogPage: React.FC = () => {
   const [unitForm, setUnitForm] = useState<CreateUpdateUnitOfMeasureDto>(emptyUnit());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [quickCatOpen, setQuickCatOpen] = useState(false);
+  const [quickCatName, setQuickCatName] = useState('');
+  const [quickUnitOpen, setQuickUnitOpen] = useState(false);
+  const [quickUnitCode, setQuickUnitCode] = useState('');
+  const [quickUnitName, setQuickUnitName] = useState('');
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const toggleRow = (id: string) =>
+    setSelectedIds((curr) => {
+      const next = new Set(curr);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -98,17 +115,84 @@ export const CatalogPage: React.FC = () => {
     `${item.unitCode} ${item.name}`.toLowerCase().includes(query.toLowerCase())
   ), [units, query]);
 
+  const activeTab = section;
   const openNewForm = () => {
     setEditingId(null);
-    setProductForm(emptyProduct());
+    setProductForm({
+      ...emptyProduct(),
+      productCode: nextCodeSuggestion(products.map((item) => item.productCode), 'PRD'),
+    });
     setCategoryForm(emptyCategory());
-    setUnitForm(emptyUnit());
+    setUnitForm({
+      ...emptyUnit(),
+      unitCode: nextCodeSuggestion(units.map((item) => item.unitCode), 'UOM'),
+    });
     setShowForm(true);
     setError(null);
   };
 
+  const saveQuickCategory = async () => {
+    if (!quickCatName.trim()) return;
+    setQuickSaving(true);
+    setError(null);
+    try {
+      const created = await catalogApi.createCategory({ name: quickCatName.trim(), isActive: true });
+      setCategories((curr) => [...curr, created]);
+      setProductForm((curr) => ({ ...curr, categoryId: created.id }));
+      setQuickCatName('');
+      setQuickCatOpen(false);
+      setNotice(`Category ${created.name} created and selected.`);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  const saveQuickUnit = async () => {
+    if (!quickUnitCode.trim() || !quickUnitName.trim()) return;
+    setQuickSaving(true);
+    setError(null);
+    try {
+      const created = await catalogApi.createUom({
+        unitCode: quickUnitCode.trim().toUpperCase(),
+        name: quickUnitName.trim(),
+        allowFractional: false,
+        isActive: true,
+      });
+      setUnits((curr) => [...curr, created]);
+      setProductForm((curr) => ({ ...curr, baseUnitId: created.id }));
+      setQuickUnitCode('');
+      setQuickUnitName('');
+      setQuickUnitOpen(false);
+      setNotice(`Unit ${created.unitCode} created and selected.`);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  const isValidOptionalJson = (raw?: string | null) => {
+    if (!raw || !raw.trim()) return true;
+    try {
+      JSON.parse(raw);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const saveItem = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (activeTab === 'products' && !isValidOptionalJson(productForm.attributesJson)) {
+      setError('Attributes JSON must be valid JSON syntax (for example: {"brand":"Mill"}).');
+      return;
+    }
+    if (activeTab === 'uom' && !isValidOptionalJson(unitForm.aliasesJson)) {
+      setError('Aliases JSON must be valid JSON syntax (for example: ["bag","bori"]).');
+      return;
+    }
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -120,7 +204,8 @@ export const CatalogPage: React.FC = () => {
         setProducts((current) => editingId
           ? current.map((item) => item.id === saved.id ? saved : item)
           : [...current, saved]);
-        setNotice(`Product ${saved.productCode} ${editingId ? 'updated' : 'created'}.`);
+      setNotice(`Product ${saved.productCode} ${editingId ? 'updated' : 'created'}.`);
+      toast.success(`Product ${saved.productCode} ${editingId ? 'updated' : 'created'}.`);
       } else if (activeTab === 'categories') {
         const saved = editingId
           ? await catalogApi.updateCategory(editingId, categoryForm)
@@ -129,6 +214,7 @@ export const CatalogPage: React.FC = () => {
           ? current.map((item) => item.id === saved.id ? saved : item)
           : [...current, saved]);
         setNotice(`Category ${saved.name} ${editingId ? 'updated' : 'created'}.`);
+        toast.success(`Category ${saved.name} ${editingId ? 'updated' : 'created'}.`);
       } else {
         const saved = editingId
           ? await catalogApi.updateUom(editingId, unitForm)
@@ -137,10 +223,14 @@ export const CatalogPage: React.FC = () => {
           ? current.map((item) => item.id === saved.id ? saved : item)
           : [...current, saved]);
         setNotice(`Unit ${saved.unitCode} ${editingId ? 'updated' : 'created'}.`);
+        toast.success(`Unit ${saved.unitCode} ${editingId ? 'updated' : 'created'}.`);
       }
       setShowForm(false);
+      await loadCatalog();
     } catch (saveError) {
-      setError(message(saveError));
+      const msg = message(saveError);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -160,10 +250,11 @@ export const CatalogPage: React.FC = () => {
         setCategories((current) => current.map((item) => item.id === id ? updated : item));
         setNotice(`Category ${updated.name} deactivated.`);
       } else {
-        await catalogApi.deactivateUom(id);
-        setUnits((current) => current.filter((item) => item.id !== id));
-        setNotice('Unit of measure deactivated.');
+        const updated = await catalogApi.deactivateUom(id);
+        setUnits((current) => current.map((item) => item.id === id ? updated : item));
+        setNotice(`Unit ${updated.unitCode} deactivated.`);
       }
+      await loadCatalog();
     } catch (deleteError) {
       setError(message(deleteError));
     }
@@ -212,14 +303,24 @@ export const CatalogPage: React.FC = () => {
   return (
     <OverviewLayout
       summaryStrip={
-        <ModuleSubTabs
-          tabs={[
-            { label: 'Products', active: activeTab === 'products', onClick: () => { setActiveTab('products'); setShowForm(false); } },
-            { label: 'Categories', active: activeTab === 'categories', onClick: () => { setActiveTab('categories'); setShowForm(false); } },
-            { label: 'Units of Measure', active: activeTab === 'uom', onClick: () => { setActiveTab('uom'); setShowForm(false); } },
-            { label: 'Warehouses & Stock', to: ROUTES.APP.INVENTORY },
-          ]}
-        />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+            <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Products</p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-ink-primary">{products.length}</p>
+          </div>
+          <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+            <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Active SKUs</p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-status-success">{products.filter((p) => p.isActive).length}</p>
+          </div>
+          <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+            <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Categories</p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-ink-primary">{categories.length}</p>
+          </div>
+          <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+            <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Units of Measure</p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-ink-primary">{units.length}</p>
+          </div>
+        </div>
       }
       filterBar={
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -237,17 +338,45 @@ export const CatalogPage: React.FC = () => {
       }
       mainContent={
         <div className="space-y-4">
-          {error && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
+          {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900"><span>{error}</span><Button type="button" variant="outline" size="sm" onClick={() => void loadCatalog()}>Retry</Button></div>}
           {notice && <p role="status" aria-live="polite" className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{notice}</p>}
-          {showForm && (
-            <form onSubmit={saveItem} className="space-y-4 rounded-lg border border-stone-200 bg-white p-4 shadow-sm">
-              <h2 className="text-sm font-bold">{editingId ? `Edit ${title}` : `Create ${title}`}</h2>
+          <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editingId ? `Edit ${title}` : `Create ${title}`} maxWidth="2xl">
+            <form onSubmit={saveItem} className="space-y-4">
               {activeTab === 'products' ? (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <Input label="Product code" required value={productForm.productCode} onChange={(event) => setProductForm({ ...productForm, productCode: event.target.value })} />
+                  <Input label="Product code (suggested)" required value={productForm.productCode} onChange={(event) => setProductForm({ ...productForm, productCode: event.target.value })} />
                   <Input label="Product name" required value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} />
-                  <label className="text-xs font-medium">Category<select value={productForm.categoryId ?? ''} onChange={(event) => setProductForm({ ...productForm, categoryId: event.target.value || null })} className="mt-1 block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"><option value="">None</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-                  <label className="text-xs font-medium">Base unit<select required value={productForm.baseUnitId} onChange={(event) => setProductForm({ ...productForm, baseUnitId: event.target.value })} className="mt-1 block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"><option value="">Select unit</option>{units.map((item) => <option key={item.id} value={item.id}>{item.unitCode} · {item.name}</option>)}</select></label>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium">Category</span>
+                      <button type="button" onClick={() => setQuickCatOpen((v) => !v)} className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-pine hover:underline">
+                        <Plus className="h-3 w-3" /> Quick Category
+                      </button>
+                    </div>
+                    <select value={productForm.categoryId ?? ''} onChange={(event) => setProductForm({ ...productForm, categoryId: event.target.value || null })} className="block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"><option value="">None</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+                    {quickCatOpen && (
+                      <div className="flex gap-1.5 pt-1">
+                        <input type="text" value={quickCatName} onChange={(e) => setQuickCatName(e.target.value)} placeholder="Category name" className="flex-1 rounded border border-borderStrong px-2 py-1 text-xs" />
+                        <Button type="button" size="sm" isLoading={quickSaving} onClick={() => void saveQuickCategory()}>Add</Button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium">Base unit</span>
+                      <button type="button" onClick={() => setQuickUnitOpen((v) => !v)} className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-pine hover:underline">
+                        <Plus className="h-3 w-3" /> Quick Unit
+                      </button>
+                    </div>
+                    <select required value={productForm.baseUnitId} onChange={(event) => setProductForm({ ...productForm, baseUnitId: event.target.value })} className="block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"><option value="">Select unit</option>{units.map((item) => <option key={item.id} value={item.id}>{item.unitCode} · {item.name}</option>)}</select>
+                    {quickUnitOpen && (
+                      <div className="flex gap-1.5 pt-1">
+                        <input type="text" value={quickUnitCode} onChange={(e) => setQuickUnitCode(e.target.value)} placeholder="Code" className="w-16 rounded border border-borderStrong px-2 py-1 text-xs font-mono" />
+                        <input type="text" value={quickUnitName} onChange={(e) => setQuickUnitName(e.target.value)} placeholder="Unit name" className="flex-1 rounded border border-borderStrong px-2 py-1 text-xs" />
+                        <Button type="button" size="sm" isLoading={quickSaving} onClick={() => void saveQuickUnit()}>Add</Button>
+                      </div>
+                    )}
+                  </div>
                   <label className="text-xs font-medium">Secondary unit<select value={productForm.secondaryUnitId ?? ''} onChange={(event) => setProductForm({ ...productForm, secondaryUnitId: event.target.value || null })} className="mt-1 block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"><option value="">None</option>{units.map((item) => <option key={item.id} value={item.id}>{item.unitCode} · {item.name}</option>)}</select></label>
                   <Input label="Purchase price" type="number" min="0" step="0.01" value={productForm.defaultPurchasePrice} onChange={(event) => setProductForm({ ...productForm, defaultPurchasePrice: Number(event.target.value) })} />
                   <Input label="Sales price" type="number" min="0" step="0.01" value={productForm.defaultSalesPrice} onChange={(event) => setProductForm({ ...productForm, defaultSalesPrice: Number(event.target.value) })} />
@@ -266,7 +395,7 @@ export const CatalogPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Input label="Unit code" required value={unitForm.unitCode} onChange={(event) => setUnitForm({ ...unitForm, unitCode: event.target.value })} />
+                  <Input label="Unit code (suggested)" required value={unitForm.unitCode} onChange={(event) => setUnitForm({ ...unitForm, unitCode: event.target.value })} />
                   <Input label="Unit name" required value={unitForm.name} onChange={(event) => setUnitForm({ ...unitForm, name: event.target.value })} />
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={unitForm.allowFractional} onChange={(event) => setUnitForm({ ...unitForm, allowFractional: event.target.checked })} />Allow fractional quantities</label>
                   <Input label="Aliases JSON" value={unitForm.aliasesJson ?? ''} onChange={(event) => setUnitForm({ ...unitForm, aliasesJson: event.target.value || null })} />
@@ -278,11 +407,12 @@ export const CatalogPage: React.FC = () => {
                 <Button type="submit" isLoading={saving}>{editingId ? 'Save changes' : 'Create'}</Button>
               </div>
             </form>
-          )}
+          </Modal>
 
-          {loading ? <p role="status" className="py-8 text-center text-sm text-stone-600">Loading catalog…</p> : (
+          {loading ? <LoadingState label="Loading catalog…" /> : (
             <DataTableShell
               columns={activeTab === 'products' ? [
+                { key: 'select', header: '' },
                 { key: 'productCode', header: 'Product Code', mono: true },
                 { key: 'name', header: 'Name' },
                 { key: 'categoryName', header: 'Category' },
@@ -292,11 +422,13 @@ export const CatalogPage: React.FC = () => {
                 { key: 'isActive', header: 'Active' },
                 { key: 'actions', header: 'Actions' },
               ] : activeTab === 'categories' ? [
+                { key: 'select', header: '' },
                 { key: 'name', header: 'Category Name' },
                 { key: 'description', header: 'Description' },
                 { key: 'isActive', header: 'Active' },
                 { key: 'actions', header: 'Actions' },
               ] : [
+                { key: 'select', header: '' },
                 { key: 'unitCode', header: 'Unit Code', mono: true },
                 { key: 'name', header: 'Name' },
                 { key: 'allowFractional', header: 'Fractional' },
@@ -305,17 +437,18 @@ export const CatalogPage: React.FC = () => {
               emptyMessage={`No ${activeTab === 'uom' ? 'units' : activeTab} match the current search.`}
             >
               {activeTab === 'products' ? filteredProducts.map((item) => (
-                <tr key={item.id}>
+                <tr key={item.id} className={selectedIds.has(item.id) ? 'bg-elevated' : undefined}>
+                  <td className="px-3 py-2"><input type="checkbox" checked={selectedIds.has(item.id)} onChange={() => toggleRow(item.id)} aria-label={`Select ${item.name}`} className="h-4 w-4 accent-pine" /></td>
                   <td className="px-3 py-2 font-mono">{item.productCode}</td><td className="px-3 py-2">{item.name}</td>
                   <td className="px-3 py-2">{item.categoryName || '—'}</td><td className="px-3 py-2 font-mono">{item.baseUnitCode || '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{item.defaultSalesPrice}</td><td className="px-3 py-2 text-right tabular-nums">{item.defaultPurchasePrice}</td>
-                  <td className="px-3 py-2">{item.isActive ? 'Active' : 'Inactive'}</td>
-                  <td className="px-3 py-2"><div className="flex gap-2"><button type="button" className="text-emerald-900 underline" onClick={() => editProduct(item)}>Edit</button>{item.isActive && <button type="button" className="text-red-800 underline" onClick={() => void deactivateItem(item.id)}>Deactivate</button>}</div></td>
+                  <td className="px-3 py-2"><StatusPill label={item.isActive ? 'Active' : 'Inactive'} tone={item.isActive ? 'success' : 'neutral'} /></td>
+                  <td className="px-3 py-2"><div className="flex gap-1"><button type="button" title="Edit product" aria-label={`Edit ${item.name}`} className="rounded p-1 text-pine hover:bg-elevated" onClick={() => editProduct(item)}><Pencil className="h-4 w-4" /></button>{item.isActive && <button type="button" title="Deactivate product" aria-label={`Deactivate ${item.name}`} className="rounded p-1 text-status-danger hover:bg-elevated" onClick={() => void deactivateItem(item.id)}><Ban className="h-4 w-4" /></button>}</div></td>
                 </tr>
               )) : activeTab === 'categories' ? filteredCategories.map((item) => (
-                <tr key={item.id}><td className="px-3 py-2">{item.name}</td><td className="px-3 py-2">{item.description || '—'}</td><td className="px-3 py-2">{item.isActive ? 'Active' : 'Inactive'}</td><td className="px-3 py-2"><div className="flex gap-2"><button type="button" className="text-emerald-900 underline" onClick={() => editCategory(item)}>Edit</button>{item.isActive && <button type="button" className="text-red-800 underline" onClick={() => void deactivateItem(item.id)}>Deactivate</button>}</div></td></tr>
+                <tr key={item.id} className={selectedIds.has(item.id) ? 'bg-elevated' : undefined}><td className="px-3 py-2"><input type="checkbox" checked={selectedIds.has(item.id)} onChange={() => toggleRow(item.id)} aria-label={`Select ${item.name}`} className="h-4 w-4 accent-pine" /></td><td className="px-3 py-2">{item.name}</td><td className="px-3 py-2">{item.description || '—'}</td><td className="px-3 py-2"><StatusPill label={item.isActive ? 'Active' : 'Inactive'} tone={item.isActive ? 'success' : 'neutral'} /></td><td className="px-3 py-2"><div className="flex gap-1"><button type="button" title="Edit category" aria-label={`Edit ${item.name}`} className="rounded p-1 text-pine hover:bg-elevated" onClick={() => editCategory(item)}><Pencil className="h-4 w-4" /></button>{item.isActive && <button type="button" title="Deactivate category" aria-label={`Deactivate ${item.name}`} className="rounded p-1 text-status-danger hover:bg-elevated" onClick={() => void deactivateItem(item.id)}><Ban className="h-4 w-4" /></button>}</div></td></tr>
               )) : filteredUnits.map((item) => (
-                <tr key={item.id}><td className="px-3 py-2 font-mono">{item.unitCode}</td><td className="px-3 py-2">{item.name}</td><td className="px-3 py-2">{item.allowFractional ? 'Yes' : 'No'}</td><td className="px-3 py-2"><div className="flex gap-2"><button type="button" className="text-emerald-900 underline" onClick={() => editUnit(item)}>Edit</button><button type="button" className="text-red-800 underline" onClick={() => void deactivateItem(item.id)}>Deactivate</button></div></td></tr>
+                <tr key={item.id} className={selectedIds.has(item.id) ? 'bg-elevated' : undefined}><td className="px-3 py-2"><input type="checkbox" checked={selectedIds.has(item.id)} onChange={() => toggleRow(item.id)} aria-label={`Select ${item.unitCode}`} className="h-4 w-4 accent-pine" /></td><td className="px-3 py-2 font-mono">{item.unitCode}</td><td className="px-3 py-2">{item.name}</td><td className="px-3 py-2">{item.allowFractional ? 'Yes' : 'No'}</td><td className="px-3 py-2"><div className="flex gap-1"><button type="button" title="Edit unit" aria-label={`Edit ${item.unitCode}`} className="rounded p-1 text-pine hover:bg-elevated" onClick={() => editUnit(item)}><Pencil className="h-4 w-4" /></button><button type="button" title="Deactivate unit" aria-label={`Deactivate ${item.unitCode}`} className="rounded p-1 text-status-danger hover:bg-elevated" onClick={() => void deactivateItem(item.id)}><Ban className="h-4 w-4" /></button></div></td></tr>
               ))}
             </DataTableShell>
           )}

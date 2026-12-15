@@ -22,11 +22,14 @@ import { PlatformLoginPage } from '@/features/auth/PlatformLoginPage';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { CommandCenterPage } from '@/features/command-center/CommandCenterPage';
 import { AiInboxPage } from '@/features/ai-inbox/AiInboxPage';
-import { CatalogPage } from '@/features/catalog-inventory/CatalogPage';
-import { InventoryPage } from '@/features/catalog-inventory/InventoryPage';
+import { CatalogPage, type CatalogSection } from '@/features/catalog-inventory/CatalogPage';
+import { InventoryPage, type InventorySection } from '@/features/catalog-inventory/InventoryPage';
 import { OrdersWorkbenchPage } from '@/features/orders/OrdersWorkbenchPage';
+import { PosWorkspacePage } from '@/features/orders/PosWorkspacePage';
 import { AccountsListPage } from '@/features/accounts/AccountsListPage';
+import { AccountCategoriesPage } from '@/features/accounts/AccountCategoriesPage';
 import { AccountDetailPage } from '@/features/accounts/AccountDetailPage';
+import { LedgerPage } from '@/features/accounts/LedgerPage';
 import { InvoicesWorkbenchPage } from '@/features/invoicing/InvoicesWorkbenchPage';
 import { CompanyProfilePage } from '@/features/company/CompanyProfilePage';
 import { CompanyDashboardPage } from '@/features/company/CompanyDashboardPage';
@@ -73,6 +76,18 @@ const CompanyPage: React.FC<CompanyPageProps> = ({ title, requiredPermission, re
   <ProtectedRoute requiredPermission={requiredPermission} requiredEntitlements={requiredEntitlements}>
     <CompanyManagementShell title={title}>{children}</CompanyManagementShell>
   </ProtectedRoute>
+);
+
+const CatalogSectionPage: React.FC<{ section: CatalogSection; title: string; hint: string }> = ({ section, title, hint }) => (
+  <ShellPage title={title} moduleLabel="Catalog" primaryInputHint={hint} requiredPermission={APP_PERMISSIONS.CATALOG_VIEW} requiredEntitlement={APP_ENTITLEMENTS.CATALOG}>
+    <CatalogPage section={section} />
+  </ShellPage>
+);
+
+const InventorySectionPage: React.FC<{ section: InventorySection; title: string; hint: string }> = ({ section, title, hint }) => (
+  <ShellPage title={title} moduleLabel="Inventory" primaryInputHint={hint} requiredPermission={APP_PERMISSIONS.INVENTORY_VIEW} requiredEntitlement={APP_ENTITLEMENTS.INVENTORY}>
+    <InventoryPage section={section} />
+  </ShellPage>
 );
 
 const MasterTenantPlatformPage: React.FC = () => {
@@ -194,37 +209,32 @@ export const AppRouter: React.FC = () => {
         }
       />
 
-      {/* Catalog & Inventory */}
-      <Route
-        path={ROUTES.APP.CATALOG}
-        element={
-          <ShellPage
-            title="Catalog & Inventory"
-            moduleLabel="Catalog & Inventory"
-            primaryInputHint="Search productCode, name, or category"
-            requiredPermission={APP_PERMISSIONS.CATALOG_VIEW}
-            requiredEntitlement={APP_ENTITLEMENTS.CATALOG}
-          >
-            <CatalogPage />
-          </ShellPage>
-        }
-      />
-      <Route
-        path={ROUTES.APP.INVENTORY}
-        element={
-          <ShellPage
-            title="Catalog & Inventory"
-            moduleLabel="Catalog & Inventory"
-            primaryInputHint="Filter warehouseCode, batchCode, or expiresAt"
-            requiredPermission={APP_PERMISSIONS.INVENTORY_VIEW}
-            requiredEntitlement={APP_ENTITLEMENTS.INVENTORY}
-          >
-            <InventoryPage />
-          </ShellPage>
-        }
-      />
+      {/* Catalog and inventory use separate routes rather than in-page tabs. */}
+      <Route path={ROUTES.APP.CATALOG} element={<Navigate to={ROUTES.APP.CATALOG_PRODUCTS} replace />} />
+      <Route path={ROUTES.APP.CATALOG_PRODUCTS} element={<CatalogSectionPage section="products" title="Products" hint="Search product code, name, or category" />} />
+      <Route path={ROUTES.APP.CATALOG_CATEGORIES} element={<CatalogSectionPage section="categories" title="Categories" hint="Search category names and descriptions" />} />
+      <Route path={ROUTES.APP.CATALOG_UOM} element={<CatalogSectionPage section="uom" title="Units of Measure" hint="Search unit codes and names" />} />
+      <Route path={ROUTES.APP.INVENTORY} element={<Navigate to={ROUTES.APP.INVENTORY_STOCK} replace />} />
+      <Route path={ROUTES.APP.INVENTORY_WAREHOUSES} element={<InventorySectionPage section="warehouses" title="Warehouses" hint="Search warehouse codes and names" />} />
+      <Route path={ROUTES.APP.INVENTORY_STOCK} element={<InventorySectionPage section="stock" title="Stock Summary" hint="Filter available stock by warehouse" />} />
+      <Route path={ROUTES.APP.INVENTORY_BATCHES} element={<InventorySectionPage section="batches" title="Stock Batches" hint="Inspect batch availability and expiry" />} />
+      <Route path={ROUTES.APP.INVENTORY_MOVEMENTS} element={<InventorySectionPage section="movements" title="Stock Movements" hint="Review adjustments, transfers, and movement history" />} />
 
-      {/* Orders */}
+      {/* Orders & POS */}
+      <Route
+        path={ROUTES.APP.POS}
+        element={
+          <ShellPage
+            title="Point of Sale"
+            moduleLabel="POS"
+            primaryInputHint="Scan or select product to build order"
+            requiredPermission={APP_PERMISSIONS.ORDERS_VIEW}
+            requiredEntitlement={APP_ENTITLEMENTS.ORDERS}
+          >
+            <PosWorkspacePage />
+          </ShellPage>
+        }
+      />
       <Route
         path={ROUTES.APP.ORDERS}
         element={
@@ -252,6 +262,34 @@ export const AppRouter: React.FC = () => {
             requiredEntitlement={APP_ENTITLEMENTS.CREDIT_LEDGER}
           >
             <AccountsListPage />
+          </ShellPage>
+        }
+      />
+      <Route
+        path={ROUTES.APP.ACCOUNTS_CATEGORIES}
+        element={
+          <ShellPage
+            title="Account Categories"
+            moduleLabel="Accounts"
+            primaryInputHint="Filter parties by account classification"
+            requiredPermission={APP_PERMISSIONS.ACCOUNTS_VIEW}
+            requiredEntitlement={APP_ENTITLEMENTS.CREDIT_LEDGER}
+          >
+            <AccountCategoriesPage />
+          </ShellPage>
+        }
+      />
+      <Route
+        path={ROUTES.APP.ACCOUNTS_LEDGER}
+        element={
+          <ShellPage
+            title="Customer & Party Ledger"
+            moduleLabel="Ledger"
+            primaryInputHint="Search invoice, order, or voucher notes"
+            requiredPermission={APP_PERMISSIONS.ACCOUNTS_VIEW}
+            requiredEntitlement={APP_ENTITLEMENTS.CREDIT_LEDGER}
+          >
+            <LedgerPage />
           </ShellPage>
         }
       />

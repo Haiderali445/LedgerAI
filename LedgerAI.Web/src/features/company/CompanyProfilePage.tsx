@@ -5,15 +5,13 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { usePrimaryFocus } from '@/core/keyboard/usePrimaryFocus';
 import { ApiClientError } from '@/core/api/apiClient';
+import { toast } from '@/core/feedback/toastStore';
 import { companyApi } from '@/core/api/endpoints/companyApi';
-import { APP_ENTITLEMENTS } from '@/constants/permissions';
-import { useAuth } from '@/core/auth/authStore';
 import type { UpdateCompanyProfileDto } from '@/types/api.types';
 
 export const CompanyProfilePage: React.FC = () => {
   const nameRef = useRef<HTMLInputElement>(null);
   usePrimaryFocus(nameRef);
-  const { hasEntitlement } = useAuth();
   const [profile, setProfile] = useState<UpdateCompanyProfileDto>({
     businessName: '',
     domainSlug: '',
@@ -56,10 +54,21 @@ export const CompanyProfilePage: React.FC = () => {
     setNotice(null);
     setIsSaving(true);
     try {
-      setProfile(await companyApi.updateProfile(profile));
+      const updated = await companyApi.updateProfile(profile);
+      setProfile({
+        businessName: updated.businessName,
+        domainSlug: updated.domainSlug ?? '',
+        whatsAppPhoneNumberId: updated.whatsAppPhoneNumberId ?? '',
+        ntnNo: updated.ntnNo ?? '',
+        strnNo: updated.strnNo ?? '',
+        currencyCode: updated.currencyCode,
+      });
       setNotice('Company profile updated.');
+      toast.success('Company profile updated.');
     } catch (saveError) {
-      setError(saveError instanceof ApiClientError ? saveError.message : 'Unable to update company profile.');
+      const msg = saveError instanceof ApiClientError ? saveError.message : 'Unable to update company profile.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsSaving(false);
     }
@@ -80,7 +89,6 @@ export const CompanyProfilePage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input ref={nameRef} label="Company Name" value={profile.businessName} onChange={(event) => setProfile({ ...profile, businessName: event.target.value })} required disabled={isLoading} />
             <Input label="Domain Slug" value={profile.domainSlug ?? ''} onChange={(event) => setProfile({ ...profile, domainSlug: event.target.value })} disabled={isLoading} />
-            <Input label="WhatsApp Phone Number ID" value={profile.whatsAppPhoneNumberId ?? ''} onChange={(event) => setProfile({ ...profile, whatsAppPhoneNumberId: event.target.value })} disabled={isLoading || !hasEntitlement(APP_ENTITLEMENTS.WHATSAPP)} />
             <Input label="NTN" value={profile.ntnNo ?? ''} onChange={(event) => setProfile({ ...profile, ntnNo: event.target.value })} disabled={isLoading} />
             <Input label="STRN" value={profile.strnNo ?? ''} onChange={(event) => setProfile({ ...profile, strnNo: event.target.value })} disabled={isLoading} />
             <Input label="Default Currency" maxLength={3} value={profile.currencyCode} onChange={(event) => setProfile({ ...profile, currencyCode: event.target.value })} className="font-mono" disabled={isLoading} required />

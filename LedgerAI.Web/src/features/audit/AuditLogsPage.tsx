@@ -74,21 +74,32 @@ export const AuditLogsPage: React.FC = () => {
             {loading ? <p role="status" className="p-6 text-center text-xs text-ink-muted">Loading tenant audit history…</p> :
               filteredLogs.length === 0 ? <p className="p-6 text-center text-xs text-ink-muted">No audit events match the filter.</p> :
                 filteredLogs.map((log) => (
-                  <button
+                  <div
                     key={log.id}
-                    type="button"
-                    aria-current={selected?.id === log.id ? 'true' : undefined}
-                    onClick={() => setSelected(log)}
-                    className={`block w-full px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#113829] ${selected?.id === log.id ? 'bg-emerald-50' : 'hover:bg-stone-50'}`}
+                    className={`flex items-start gap-2.5 px-4 py-3 transition-colors ${selected?.id === log.id ? 'bg-elevated' : 'hover:bg-elevated/40'}`}
                   >
-                    <span className="flex items-start justify-between gap-3">
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-semibold text-ink-primary">{log.actionTaken}</span>
-                        <span className="mt-1 block truncate text-[10px] text-ink-muted">{log.entityName} · {log.actorSnapshot}</span>
+                    <input
+                      type="checkbox"
+                      checked={selected?.id === log.id}
+                      onChange={() => setSelected(selected?.id === log.id ? null : log)}
+                      aria-label={`Select audit event ${log.actionTaken}`}
+                      className="mt-0.5 h-4 w-4 accent-pine"
+                    />
+                    <button
+                      type="button"
+                      aria-current={selected?.id === log.id ? 'true' : undefined}
+                      onClick={() => setSelected(log)}
+                      className="block flex-1 min-w-0 text-left focus-visible:outline-none"
+                    >
+                      <span className="flex items-start justify-between gap-3">
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold text-ink-primary">{log.actionTaken}</span>
+                          <span className="mt-1 block truncate text-[10px] text-ink-muted">{log.entityName} · {log.actorSnapshot}</span>
+                        </span>
+                        <time className="shrink-0 text-[9px] text-ink-muted" dateTime={log.createdAt}>{new Date(log.createdAt).toLocaleString()}</time>
                       </span>
-                      <time className="shrink-0 text-[9px] text-ink-muted" dateTime={log.createdAt}>{new Date(log.createdAt).toLocaleString()}</time>
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 ))
             }
           </div>

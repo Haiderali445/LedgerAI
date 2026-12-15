@@ -17,10 +17,14 @@ export interface DataTableShellProps {
 
 export const DataTableShell: React.FC<DataTableShellProps> = ({
   columns,
-  emptyMessage = 'No records loaded yet. Connect module API in the wiring phase.',
+  emptyMessage = 'No records loaded yet.',
   children,
   className,
 }) => {
+  const validRows = React.Children.toArray(children).filter(
+    (child) => child !== null && child !== undefined && typeof child !== 'boolean'
+  );
+
   return (
     <div className={cn('w-full overflow-x-auto border border-borderSubtle rounded-lg bg-surface', className)}>
       <table className="w-full text-left border-collapse text-xs">
@@ -42,7 +46,7 @@ export const DataTableShell: React.FC<DataTableShellProps> = ({
           </tr>
         </thead>
         <tbody className="divide-y divide-borderSubtle">
-          {React.Children.count(children) > 0 ? children : (
+          {validRows.length > 0 ? validRows : (
             <tr>
               <td colSpan={columns.length} className="py-10 px-4 text-center text-ink-muted">
                 {emptyMessage}

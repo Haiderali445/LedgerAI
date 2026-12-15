@@ -128,3 +128,27 @@ export const RISK_TIERS_ORDERED = [
 ] as const;
 
 export const INVOICE_TYPES_ORDERED = [InvoiceType.Purchase, InvoiceType.Sale] as const;
+
+export const CHARGE_DIRECTIONS_ORDERED = [
+  ChargeDirection.AddToBill,
+  ChargeDirection.DeductFromBill,
+  ChargeDirection.MemoOnly,
+] as const;
+
+export const ACCOUNTING_TREATMENTS_ORDERED = [
+  AccountingTreatment.CapitalizeLandedCost,
+  AccountingTreatment.FulfillmentExpense,
+  AccountingTreatment.TaxPassThrough,
+  AccountingTreatment.DiscountWaiver,
+] as const;
+
+export const STOCK_MOVEMENT_TYPES_ORDERED = [
+  StockMovementType.Purchase,
+  StockMovementType.Sale,
+  StockMovementType.SalesReturn,
+  StockMovementType.PurchaseReturn,
+  StockMovementType.TransferIn,
+  StockMovementType.TransferOut,
+  StockMovementType.DamageExpiry,
+  StockMovementType.Adjustment,
+] as const;

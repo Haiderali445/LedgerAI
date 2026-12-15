@@ -1,0 +1,112 @@
+.invoice-print-document {
+  background: #fff;
+  color: #17231d;
+  font-family: Arial, sans-serif;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.invoice-print-a4 {
+  max-width: 190mm;
+}
+
+.invoice-print-thermal {
+  max-width: 72mm;
+  padding: 0.5rem;
+  font-size: 11px;
+}
+
+.invoice-print-header,
+.invoice-print-footer {
+  text-align: center;
+}
+
+.invoice-print-header {
+  border-bottom: 1px solid #cbd5cf;
+  padding-bottom: 1rem;
+}
+
+.invoice-print-header h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.invoice-print-eyebrow {
+  color: #14532d;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.invoice-print-party,
+.invoice-print-totals {
+  display: grid;
+  gap: 0.35rem;
+  margin: 1rem 0;
+}
+
+.invoice-print-party span,
+.invoice-print-totals p {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.invoice-print-lines {
+  border-collapse: collapse;
+  margin: 1rem 0;
+  width: 100%;
+}
+
+.invoice-print-lines th,
+.invoice-print-lines td {
+  border-bottom: 1px solid #dce3de;
+  padding: 0.4rem 0.25rem;
+  text-align: left;
+}
+
+.invoice-print-lines th:not(:first-child),
+.invoice-print-lines td:not(:first-child) {
+  text-align: right;
+}
+
+.invoice-print-grand-total {
+  border-top: 1px solid #17231d;
+  font-size: 1.1em;
+  padding-top: 0.5rem;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #invoice-print-document,
+  #invoice-print-document * {
+    visibility: visible !important;
+  }
+
+  #invoice-print-document {
+    left: 0;
+    margin: 0;
+    position: fixed;
+    top: 0;
+    width: 100%;
+  }
+
+  #invoice-print-document.invoice-print-thermal {
+    page: invoice-thermal;
+    width: 72mm;
+  }
+
+  @page invoice-thermal {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+}

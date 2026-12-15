@@ -1,14 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Ban, Eye, Pencil } from 'lucide-react';
 import { OverviewLayout } from '@/app/layouts/OverviewLayout';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { DataTableShell } from '@/components/data-table/DataTableShell';
+import { Modal } from '@/components/ui/Modal';
+import { StatusPill } from '@/components/feedback/StatusPill';
+import { LoadingState } from '@/components/feedback/LoadingState';
 import { ApiClientError } from '@/core/api/apiClient';
+import { toast } from '@/core/feedback/toastStore';
 import { accountsApi } from '@/core/api/endpoints/accountsApi';
 import { ROUTES } from '@/constants/routes';
-import { AccountType, RiskTier } from '@/types/enums';
+import { ACCOUNT_TYPES_ORDERED, AccountType, RISK_TIERS_ORDERED, RiskTier, normalizeEnumValue } from '@/types/enums';
 import type { AccountDto, CreateAccountDto } from '@/types/api.types';
+import { enumToNumber } from '@/lib/enumSerialization';
+import { nextCodeSuggestion } from '@/lib/codeSuggestion';
+import { formatCurrency } from '@/lib/formatCurrency';
+import { AccountLedgerDrawer } from './AccountLedgerDrawer';
 
 const emptyAccount = (): CreateAccountDto => ({
   accountCode: '',
@@ -33,6 +42,7 @@ export const AccountsListPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState<AccountDto | null>(null);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -60,7 +70,7 @@ export const AccountsListPage: React.FC = () => {
     setForm({
       ...emptyAccount(),
       accountCode: account.accountCode,
-      accountType: account.accountType,
+      accountType: normalizeEnumValue(account.accountType, ACCOUNT_TYPES_ORDERED) ?? AccountType.Customer,
       name: account.name,
       subCategory: account.subCategory ?? null,
       cnicNo: account.cnicNo ?? null,
@@ -79,7 +89,7 @@ export const AccountsListPage: React.FC = () => {
       remarks: account.remarks ?? null,
       metadataJson: account.metadataJson,
       creditLimit: account.creditLimit,
-      riskTier: account.riskTier,
+      riskTier: normalizeEnumValue(account.riskTier, RISK_TIERS_ORDERED) ?? RiskTier.Low,
       isActive: account.isActive,
     });
     setShowForm(true);
@@ -92,21 +102,28 @@ export const AccountsListPage: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
+      const payload = {
+        ...form,
+        accountType: enumToNumber(form.accountType, ACCOUNT_TYPES_ORDERED),
+        riskTier: enumToNumber(form.riskTier, RISK_TIERS_ORDERED),
+      };
       if (editingId) {
-        const { openingBalance, openingBalanceType, ...update } = form;
-        void openingBalance;
-        void openingBalanceType;
-        const saved = await accountsApi.update(editingId, update);
+        const { openingBalance: _openingBalance, openingBalanceType: _openingBalanceType, ...updatePayload } = payload;
+        const saved = await accountsApi.update(editingId, updatePayload);
         setAccounts((current) => current.map((item) => item.id === saved.id ? saved : item));
         setNotice(`Account ${saved.accountCode} updated.`);
+        toast.success(`Account ${saved.accountCode} updated.`);
       } else {
-        const saved = await accountsApi.create(form);
+        const saved = await accountsApi.create(payload);
         setAccounts((current) => [...current, saved]);
         setNotice(`Account ${saved.accountCode} created.`);
+        toast.success(`Account ${saved.accountCode} created.`);
       }
       setShowForm(false);
     } catch (saveError) {
-      setError(textError(saveError));
+      const msg = textError(saveError);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -119,33 +136,57 @@ export const AccountsListPage: React.FC = () => {
       const saved = await accountsApi.softDelete(account.id);
       setAccounts((current) => current.map((item) => item.id === saved.id ? saved : item));
       setNotice(`Account ${saved.accountCode} deactivated.`);
+      toast.success(`Account ${saved.accountCode} deactivated.`);
     } catch (deleteError) {
-      setError(textError(deleteError));
+      const msg = textError(deleteError);
+      setError(msg);
+      toast.error(msg);
     }
   };
 
   const beginCreate = () => {
     setEditingId(null);
-    setForm(emptyAccount());
+    setForm({ ...emptyAccount(), accountCode: nextCodeSuggestion(accounts.map((account) => account.accountCode), 'ACC') });
     setShowForm(true);
     setError(null);
   };
 
   return (
-    <OverviewLayout
-      filterBar={
+    <>
+      <OverviewLayout
+        summaryStrip={
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+              <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Total Accounts</p>
+              <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-ink-primary">{accounts.length}</p>
+            </div>
+            <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+              <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Active Parties</p>
+              <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-status-success">{accounts.filter((a) => a.isActive).length}</p>
+            </div>
+            <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+              <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Credit Exposure</p>
+              <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-brass">{formatCurrency(accounts.reduce((sum, a) => sum + a.currentBalance, 0))}</p>
+            </div>
+            <div className="rounded-md border border-borderSubtle bg-surface px-3 py-2 shadow-card">
+              <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Total Credit Limit</p>
+              <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-ink-primary">{formatCurrency(accounts.reduce((sum, a) => sum + a.creditLimit, 0))}</p>
+            </div>
+          </div>
+        }
+        filterBar={
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search account code, name, or phone..." aria-label="Search accounts" />
           <Button type="button" onClick={beginCreate}>+ New Account</Button>
         </div>
       }
-      mainContent={
+        mainContent={
         <div className="space-y-4">
-          {error && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
+          {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900"><span>{error}</span><Button type="button" variant="outline" size="sm" onClick={() => void loadAccounts()}>Retry</Button></div>}
           {notice && <p role="status" aria-live="polite" className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{notice}</p>}
-          {showForm && (
-            <form onSubmit={saveAccount} className="grid gap-3 rounded-lg border border-stone-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-              <Input label="Account code" required value={form.accountCode} onChange={(event) => setForm({ ...form, accountCode: event.target.value })} />
+          <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editingId ? 'Edit account' : 'Create account'} maxWidth="2xl">
+            <form onSubmit={saveAccount} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Input label="Account code (suggested)" required value={form.accountCode} onChange={(event) => setForm({ ...form, accountCode: event.target.value })} />
               <Input label="Account name" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
               <label className="text-xs font-medium">Account type<select value={form.accountType} onChange={(event) => setForm({ ...form, accountType: event.target.value as AccountType })} className="mt-1 block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm">{Object.values(AccountType).map((type) => <option key={type} value={type}>{type}</option>)}</select></label>
               <Input label="Credit limit" type="number" min="0" step="0.01" value={form.creditLimit} onChange={(event) => setForm({ ...form, creditLimit: Number(event.target.value) })} />
@@ -169,33 +210,54 @@ export const AccountsListPage: React.FC = () => {
               <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} />Active</label>
               <div className="flex justify-end gap-2 sm:col-span-2 lg:col-span-4"><Button type="button" variant="outline" onClick={() => setShowForm(false)}>Cancel</Button><Button type="submit" isLoading={saving}>{editingId ? 'Save changes' : 'Create account'}</Button></div>
             </form>
-          )}
-          {loading ? <p role="status" className="py-8 text-center text-sm text-stone-600">Loading accounts…</p> : (
+          </Modal>
+          {loading ? <LoadingState label="Loading accounts…" /> : (
             <DataTableShell
               columns={[
+                { key: 'select', header: '' },
                 { key: 'accountCode', header: 'Account Code', mono: true },
                 { key: 'name', header: 'Account Name' },
                 { key: 'accountType', header: 'Account Type' },
                 { key: 'creditLimit', header: 'Credit Limit', align: 'right', mono: true },
                 { key: 'currentBalance', header: 'Current Balance', align: 'right', mono: true },
                 { key: 'riskTier', header: 'Risk Tier' },
-                { key: 'actions', header: 'Actions' },
+                { key: 'actions', header: 'Actions', align: 'right' },
               ]}
               emptyMessage="No accounts match your search."
             >
-              {filteredAccounts.map((account) => (
-                <tr key={account.id}>
-                  <td className="px-3 py-2 font-mono"><Link className="text-emerald-900 underline" to={ROUTES.APP.ACCOUNT_DETAIL.replace(':id', account.id)}>{account.accountCode}</Link></td>
-                  <td className="px-3 py-2">{account.name}</td><td className="px-3 py-2">{account.accountType}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{account.creditLimit}</td><td className="px-3 py-2 text-right tabular-nums">{account.currentBalance}</td>
-                  <td className="px-3 py-2">{account.riskTier}</td>
-                  <td className="px-3 py-2"><div className="flex gap-2"><button type="button" className="text-emerald-900 underline" onClick={() => editAccount(account)}>Edit</button>{account.isActive && <button type="button" className="text-red-800 underline" onClick={() => void deactivate(account)}>Deactivate</button>}</div></td>
-                </tr>
-              ))}
+              {filteredAccounts.map((account) => {
+                const isSelected = selectedAccount?.id === account.id;
+                return (
+                  <tr key={account.id} className={isSelected ? 'bg-elevated' : undefined}>
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => setSelectedAccount(isSelected ? null : account)}
+                        aria-label={`Select ${account.name}`}
+                        className="h-4 w-4 accent-pine"
+                      />
+                    </td>
+                    <td className="px-3 py-2 font-mono"><Link className="text-emerald-900 underline" to={ROUTES.APP.ACCOUNT_DETAIL.replace(':id', account.id)}>{account.accountCode}</Link></td>
+                    <td className="px-3 py-2">{account.name}</td><td className="px-3 py-2">{normalizeEnumValue(account.accountType, ACCOUNT_TYPES_ORDERED) ?? 'Other'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatCurrency(account.creditLimit)}</td><td className="px-3 py-2 text-right tabular-nums">{formatCurrency(account.currentBalance)}</td>
+                    <td className="px-3 py-2"><StatusPill label={normalizeEnumValue(account.riskTier, RISK_TIERS_ORDERED) ?? 'Not rated'} /></td>
+                    <td className="px-3 py-2 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button type="button" title="Inspect ledger" aria-label={`Inspect ledger for ${account.name}`} className="rounded p-1 text-pine hover:bg-elevated" onClick={() => setSelectedAccount(account)}><Eye className="h-4 w-4" /></button>
+                        <button type="button" title="Edit account" aria-label={`Edit ${account.name}`} className="rounded p-1 text-ink-secondary hover:bg-elevated hover:text-ink-primary" onClick={() => editAccount(account)}><Pencil className="h-4 w-4" /></button>
+                        {account.isActive && <button type="button" title="Deactivate account" aria-label={`Deactivate ${account.name}`} className="rounded p-1 text-status-danger hover:bg-elevated" onClick={() => void deactivate(account)}><Ban className="h-4 w-4" /></button>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </DataTableShell>
           )}
         </div>
-      }
-    />
+        }
+      />
+      {selectedAccount && <AccountLedgerDrawer account={selectedAccount} onClose={() => setSelectedAccount(null)} onUpdated={async () => { await loadAccounts(); setSelectedAccount(await accountsApi.getById(selectedAccount.id)); }} />}
+    </>
   );
 };

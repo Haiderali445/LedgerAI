@@ -67,6 +67,49 @@ const PERMISSION_CATEGORIES = [
   },
 ];
 
+const PERMISSION_LABELS: Record<string, string> = {
+  'catalog.view': 'View Catalog & Pricing',
+  'catalog.manage': 'Manage Products, Categories & Units',
+  'inventory.view': 'View Stock & Warehouses',
+  'inventory.manage': 'Manage Warehouses & Batches',
+  'inventory.adjust': 'Adjust & Transfer Stock',
+  'orders.view': 'View Orders & POS Queue',
+  'orders.create': 'Create & Edit Pending Orders',
+  'orders.approve': 'Approve Pending Orders',
+  'orders.reject': 'Reject Pending Orders',
+  'orders.cancel': 'Cancel Orders',
+  'orders.delete': 'Delete Pending Orders',
+  'invoices.view': 'View Invoices & Vouchers',
+  'invoices.create': 'Create & Issue Invoices',
+  'invoices.pay': 'Record Invoice Payments',
+  'invoices.return': 'Record Invoice Returns',
+  'invoices.void': 'Void Issued Invoices',
+  'accounts.view': 'View Accounts & Statements',
+  'accounts.manage': 'Manage Accounts & Credit Limits',
+  'ledger.post': 'Post Ledger Entries',
+  'ledger.reverse': 'Reverse Ledger Entries',
+  'ledger.allocate': 'Allocate FIFO Payments',
+  'company.manage': 'Manage Company & Permissions',
+  'users.manage': 'Manage Team Directory',
+  'reports.view': 'View Aging & Audit Reports',
+  'reports.margins': 'View Margin & Profit Reports',
+  'whatsapp.manage': 'Manage WhatsApp Channel',
+  'meta.manage': 'Manage Meta Integrations',
+  'email.manage': 'Manage Email Channel',
+  'ai.use': 'Use Ledge AI Co-Pilot',
+};
+
+function formatPermissionLabel(key: string): string {
+  return (
+    PERMISSION_LABELS[key] ??
+    key
+      .split('.')
+      .reverse()
+      .map((part) => part.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()))
+      .join(' ')
+  );
+}
+
 type PermissionLevel = 'role' | 'user';
 
 function getErrorMessage(error: unknown): string {
@@ -271,18 +314,30 @@ export const PermissionsMatrixPage: React.FC = () => {
                   </label>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {category.permissions.map((permission) => (
-                    <label key={permission} className="flex items-center justify-between gap-3 rounded-md border border-borderSubtle px-3 py-2 text-xs">
-                      <code className="font-mono text-ink-primary">{permission}</code>
-                      <input
-                        type="checkbox"
-                        checked={permissionSet.has(permission)}
-                        onChange={(event) => togglePermission(permission, event.target.checked)}
-                        aria-label={`Allow ${permission}`}
-                        className="h-4 w-4 accent-pine"
-                      />
-                    </label>
-                  ))}
+                  {category.permissions.map((permission) => {
+                    const enabled = permissionSet.has(permission);
+                    return (
+                      <div key={permission} className="flex items-center justify-between gap-3 rounded-md border border-borderSubtle bg-surface px-3 py-2.5 text-xs">
+                        <span className="font-medium text-ink-primary">{formatPermissionLabel(permission)}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={`Allow ${formatPermissionLabel(permission)}`}
+                          onClick={() => togglePermission(permission, !enabled)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                            enabled ? 'border-pine bg-pine' : 'border-borderStrong bg-elevated'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-surface shadow transition-transform ${
+                              enabled ? 'translate-x-4' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </Card>
             );

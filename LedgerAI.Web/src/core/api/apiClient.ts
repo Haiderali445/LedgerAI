@@ -4,19 +4,74 @@ import { logger } from '../telemetry/logger';
 import { authStore } from '../auth/authStore';
 import { tenantStore } from '../tenant/tenantStore';
 import type { ApiResponseDto, ProblemDetailsDto } from '@/types/common.types';
+import type { LoginResponseDto } from '@/types/api.types';
 
 interface TimedAxiosRequestConfig extends InternalAxiosRequestConfig {
   _requestStartTime?: number;
   _correlationId?: string;
+  _retried?: boolean;
 }
 
 const GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let refreshPromise: Promise<string | null> | null = null;
 
 function createCorrelationId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
   return `corr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function resolvePortalLoginPath(): string {
+  if (typeof window === 'undefined') return '/login';
+  const path = window.location.pathname;
+  if (path.startsWith('/platform')) return '/platform-login';
+  if (path.startsWith('/staff-login')) return '/staff-login';
+  return '/login';
+}
+
+async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+
+  const currentToken = authStore.getToken();
+  if (!currentToken) return null;
+
+  refreshPromise = (async () => {
+    try {
+      const tenantId = authStore.getTenantId() || tenantStore.getTenantId();
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${currentToken}`,
+        Accept: 'application/json',
+        'X-Correlation-ID': createCorrelationId(),
+      };
+      if (tenantId && GUID_REGEX.test(tenantId)) {
+        headers['X-Tenant-Id'] = tenantId;
+      }
+
+      const res = await axios.post<ApiResponseDto<LoginResponseDto>>(
+        `${env.apiBaseUrl}/auth/refresh`,
+        {},
+        { headers, timeout: 10000 }
+      );
+
+      if (res.data?.success && res.data.data?.accessToken) {
+        authStore.setSession({
+          accessToken: res.data.data.accessToken,
+          expiresAtUtc: res.data.data.expiresAtUtc,
+          user: res.data.data.user,
+        });
+        return res.data.data.accessToken;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 export class ApiClientError extends Error {
@@ -58,7 +113,6 @@ apiClient.interceptors.request.use(
 
     const requestPath = (timedConfig.url || '').split('?')[0];
     const isLoginRequest = /(?:^|\/)(?:api\/)?auth\/login\/?$/.test(requestPath);
-    // Login tenant codes must not be overridden by the default tenant header.
     if (!isLoginRequest && !timedConfig.headers['X-Tenant-Id']) {
       const tenantId = authStore.getTenantId() || tenantStore.getTenantId();
       if (tenantId && GUID_REGEX.test(tenantId)) {
@@ -95,7 +149,7 @@ apiClient.interceptors.response.use(
 
     return response;
   },
-  (error: AxiosError<ApiResponseDto<unknown> | ProblemDetailsDto>) => {
+  async (error: AxiosError<ApiResponseDto<unknown> | ProblemDetailsDto>) => {
     const config = (error.config || {}) as TimedAxiosRequestConfig;
     const durationMs = performance.now() - (config._requestStartTime || performance.now());
     const status = error.response?.status || 500;
@@ -103,16 +157,29 @@ apiClient.interceptors.response.use(
       (error.response?.headers?.['x-correlation-id'] as string | undefined) || config._correlationId;
 
     const requestUrl = config.url || '';
-    const isAuthAttempt = requestUrl.includes('/auth/login');
+    const isAuthAttempt =
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/refresh') ||
+      requestUrl.includes('/auth/logout');
 
-    if (status === 401 && !isAuthAttempt) {
+    if (status === 401 && !isAuthAttempt && !config._retried) {
+      config._retried = true;
+      const nextToken = await refreshAccessTokenSingleFlight();
+      if (nextToken) {
+        config.headers.Authorization = `Bearer ${nextToken}`;
+        return apiClient(config);
+      }
+
       authStore.clearSession();
-      if (
-        typeof window !== 'undefined' &&
-        window.location.pathname !== '/login' &&
-        window.location.pathname !== '/staff-login'
-      ) {
-        window.location.replace('/login');
+      if (typeof window !== 'undefined') {
+        const currentPath = window.location.pathname;
+        if (
+          currentPath !== '/login' &&
+          currentPath !== '/staff-login' &&
+          currentPath !== '/platform-login'
+        ) {
+          window.location.replace(resolvePortalLoginPath());
+        }
       }
     }
 
