@@ -34,7 +34,7 @@ This repository is organized as a single modular monolith containing all design 
 | **Team Execution Plan & Sprint Roadmap** | [`Docs/Pdfs/LedgerAI_Team_Execution_Plan.pdf`](Docs/Pdfs/LedgerAI_Team_Execution_Plan.pdf) | Sprint execution milestones, responsibilities, deliverables, and timeline. |
 | **Final Year Project Proposal (Approved)** | [`Docs/Pdfs/PROPOSL _final_ledgerai.pdf`](Docs/Pdfs/PROPOSL%20_final_ledgerai.pdf) | University of Gujrat approved proposal document establishing project background, problem statement, and scope. |
 | **Backend API Host Setup & Manifest** | [`LedgerAI.Api/README.md`](LedgerAI.Api/README.md) | .NET 9 Web API setup, launch profiles, NuGet manifest, and endpoint verification guide. |
-| **Frontend Web App & Waitlist** | [`LedgerAI.Web/README.md`](LedgerAI.Web/README.md) | React 18+ Vite PWA, obsidian/navy design system, arrowed workflow engine, and waitlist page. |
+| **Frontend Web App (POS & ERP PWA)** | [`LedgerAI.Web/README.md`](LedgerAI.Web/README.md) | React 18+ TypeScript Vite PWA: POS, Orders, `00`/`01` Invoices (Thermal 80mm & A4), Inventory, Accounts/Ledger, Company/Platform, and AI Co-Pilot. |
 | **Production Deployment Configs** | [`netlify.toml`](netlify.toml) / [`vercel.json`](vercel.json) | Ready-to-deploy configurations for Netlify and Vercel with SPA rewrite rules. |
 | **Team Contributions & Guidelines** | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Authorship, Git branching standards, PR conventions, and engineering guidelines. |
 

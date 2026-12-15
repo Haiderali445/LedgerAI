@@ -479,43 +479,22 @@ flowchart LR
 
 ## 9. Configuration & Environment Variables
 
-Configure application settings in `appsettings.json` or `appsettings.Development.json`:
+Configure local settings in `appsettings.Development.json` and production secrets via environment variables (see `appsettings.Production.example.json` for a safe template—never commit real credentials).
 
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Default": "Information",
-      "Microsoft.AspNetCore": "Warning",
-      "Microsoft.EntityFrameworkCore.Database.Command": "Information"
-    }
-  },
-  "AllowedHosts": "*",
-  "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=ledgerai_db;Username=postgres;Password=YourPassword;Include Error Detail=true;"
-  },
-  "JwtSettings": {
-    "Secret": "YourSuperSecretKeyWithAtLeast32BytesLengthPlaceholder!",
-    "Issuer": "LedgerAI.Api",
-    "Audience": "LedgerAI.Clients",
-    "ExpiryMinutes": 120
-  },
-  "GroqSettings": {
-    "ApiKey": "gsk_YourGroqApiKeyPlaceholder",
-    "BaseUrl": "https://api.groq.com/openai/v1",
-    "PrimaryModel": "llama-3.3-70b-versatile",
-    "FallbackModel": "mixtral-8x7b-32768",
-    "TimeoutSeconds": 30
-  },
-  "WhatsAppSettings": {
-    "ApiVersion": "v20.0",
-    "PhoneNumberId": "YOUR_PHONE_NUMBER_ID",
-    "AccessToken": "YOUR_WHATSAPP_PERMANENT_ACCESS_TOKEN",
-    "WebhookVerifyToken": "YOUR_CUSTOM_VERIFY_TOKEN",
-    "AppSecret": "YOUR_APP_SECRET"
-  }
-}
-```
+| Environment Variable | Required in Prod | Description |
+| :--- | :---: | :--- |
+| `ConnectionStrings__DefaultConnection` | Yes | PostgreSQL 16+ / Supabase connection string (`SSL Mode=Require`) |
+| `JwtSettings__Secret` | Yes | JWT signing key (minimum 32 characters; enforced on startup outside Development) |
+| `JwtSettings__Issuer` | Recommended | Token issuer (`LedgerAI.Api`) |
+| `JwtSettings__Audience` | Recommended | Token audience (`LedgerAI.Clients`) |
+| `JwtSettings__ExpiryMinutes` | Optional | Access token lifetime in minutes (default `120`) |
+| `CorsSettings__AllowedOrigins__0` | Yes | Frontend origin URL (e.g. `https://ledgerai-ims.vercel.app`) |
+| `SeedData__Enabled` | Optional | Set `false` in production unless explicitly seeding |
+| `GroqSettings__ApiKey` | Optional | Groq LLM API key for `/api/aichat/message` intent extraction |
+| `WhatsAppSettings__PhoneNumberId` | Optional | Meta WhatsApp Business phone number ID |
+| `WhatsAppSettings__AccessToken` | Optional | Meta WhatsApp permanent access token |
+| `WhatsAppSettings__WebhookVerifyToken` | Optional | Webhook verification token |
+| `WhatsAppSettings__AppSecret` | Optional | Meta HMAC-SHA256 webhook signature secret |
 
 Serilog writes structured console and rolling file logs (`logs/ledgerai-.log`). Request logging includes `TenantId` and `CorrelationId`; secrets, API keys, raw tokens, passwords, and connection-string credentials must not be written to logs.
 

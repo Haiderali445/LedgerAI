@@ -1460,7 +1460,7 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                     await CommitBatchStockAsync(tenantId, batch.Id, line.BaseQty, null, cancellationToken);
                 }
 
-                invoice.Items.Add(new InvoiceItem
+                var invoiceItem = new InvoiceItem
                 {
                     TenantId = tenantId,
                     InvoiceId = invoice.Id,
@@ -1477,7 +1477,9 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                     ConversionFactor = line.ConversionFactor,
                     BaseQuantity = line.BaseQty,
                     BaseUnitCost = Round4(batch.UnitCost)
-                });
+                };
+                invoice.Items.Add(invoiceItem);
+                await _context.InvoiceItems.AddAsync(invoiceItem, cancellationToken);
 
                 createdMovements.Add(new StockMovement
                 {
@@ -1533,7 +1535,7 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
 
                     await CommitBatchStockAsync(tenantId, batch.Id, takeBase, null, cancellationToken);
 
-                    invoice.Items.Add(new InvoiceItem
+                    var invoiceItem = new InvoiceItem
                     {
                         TenantId = tenantId,
                         InvoiceId = invoice.Id,
@@ -1550,7 +1552,9 @@ public class InvoiceLifecycleService : IInvoiceLifecycleService
                         ConversionFactor = line.ConversionFactor,
                         BaseQuantity = takeBase,
                         BaseUnitCost = Round4(batch.UnitCost)
-                    });
+                    };
+                    invoice.Items.Add(invoiceItem);
+                    await _context.InvoiceItems.AddAsync(invoiceItem, cancellationToken);
 
                     createdMovements.Add(new StockMovement
                     {
