@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { cn } from '../../utils/cn';
+import { cn } from '@/lib/cn';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -8,7 +8,7 @@ export interface ModalProps {
   title: string;
   description?: string;
   children: React.ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl';
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -21,7 +21,10 @@ export const Modal: React.FC<ModalProps> = ({
 }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
     };
     if (isOpen) {
       document.body.style.overflow = 'hidden';
@@ -41,30 +44,39 @@ export const Modal: React.FC<ModalProps> = ({
     lg: 'max-w-lg',
     xl: 'max-w-xl',
     '2xl': 'max-w-2xl',
+    '3xl': 'max-w-3xl',
+    '4xl': 'max-w-5xl',
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm transition-opacity" onClick={onClose} />
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+    >
+      <div className="fixed inset-0 bg-pine/40 backdrop-blur-[1px] transition-opacity" onClick={onClose} />
 
-      {/* Modal Dialog */}
       <div
         className={cn(
-          'relative w-full bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-6 text-slate-100 z-10 animate-in fade-in zoom-in-95 duration-150',
+          'relative w-full max-h-[90vh] overflow-y-auto bg-surface border border-borderStrong rounded-lg shadow-drawer p-5 text-ink-primary z-10 animate-fadeIn',
           maxWidths[maxWidth]
         )}
       >
-        <div className="flex items-start justify-between pb-4 border-b border-slate-800">
+        <div className="flex items-start justify-between pb-3 border-b border-borderSubtle">
           <div>
-            <h3 className="text-lg font-bold text-white tracking-tight">{title}</h3>
-            {description && <p className="text-xs text-slate-400 mt-0.5">{description}</p>}
+            <h3 id="modal-title" className="text-base font-bold text-ink-primary tracking-tight">
+              {title}
+            </h3>
+            {description && <p className="text-xs text-ink-muted mt-0.5">{description}</p>}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white rounded-lg p-1.5 hover:bg-slate-800 transition-colors"
+            aria-label="Close modal"
+            className="text-ink-muted hover:text-ink-primary rounded-md p-1 hover:bg-elevated transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
         <div className="mt-4">{children}</div>

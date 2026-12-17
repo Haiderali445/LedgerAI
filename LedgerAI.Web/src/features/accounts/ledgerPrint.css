@@ -1,0 +1,21 @@
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  #ledger-print-statement,
+  #ledger-print-statement * {
+    visibility: visible !important;
+  }
+
+  #ledger-print-statement {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 12mm;
+    background: #fff;
+    color: #17231d;
+  }
+}

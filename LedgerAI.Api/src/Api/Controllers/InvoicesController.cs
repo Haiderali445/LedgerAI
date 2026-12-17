@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using LedgerAI.Api.Core.Interfaces;
+using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Dtos.Accounts;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Data.Dtos.Invoicing;
@@ -9,23 +12,28 @@ using LedgerAI.Api.Modules.Operations;
 namespace LedgerAI.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class InvoicesController : ControllerBase
 {
     private readonly IInvoiceService _invoiceService;
     private readonly IInvoiceLifecycleService _invoiceLifecycleService;
+    private readonly ITenantProvider _tenantProvider;
     private readonly ILogger<InvoicesController> _logger;
 
     public InvoicesController(
         IInvoiceService invoiceService,
         IInvoiceLifecycleService invoiceLifecycleService,
+        ITenantProvider tenantProvider,
         ILogger<InvoicesController> logger)
     {
         _invoiceService = invoiceService;
         _invoiceLifecycleService = invoiceLifecycleService;
+        _tenantProvider = tenantProvider;
         _logger = logger;
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesView)]
     [HttpGet]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<InvoiceDto>>>> GetInvoices(CancellationToken cancellationToken)
     {
@@ -37,6 +45,7 @@ public class InvoicesController : ControllerBase
         return Ok(ApiResponseDto<IReadOnlyList<InvoiceDto>>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesView)]
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<InvoiceDto>>> GetInvoiceById(Guid id, CancellationToken cancellationToken)
     {
@@ -47,6 +56,7 @@ public class InvoicesController : ControllerBase
         return Ok(ApiResponseDto<InvoiceDto>.Ok(MapToDto(result.Value)));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesCreate)]
     [HttpPost]
     public async Task<ActionResult<ApiResponseDto<InvoiceLifecycleResultDto>>> CreateInvoice(
         [FromBody] CreateInvoiceDto dto,
@@ -60,6 +70,7 @@ public class InvoicesController : ControllerBase
         return Created($"/api/invoices/{mapped.Invoice.Id}", ApiResponseDto<InvoiceLifecycleResultDto>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesCreate)]
     [HttpPost("from-order/{orderId:guid}")]
     public async Task<ActionResult<ApiResponseDto<InvoiceLifecycleResultDto>>> IssueSaleInvoiceFromOrder(
         Guid orderId,
@@ -74,6 +85,7 @@ public class InvoicesController : ControllerBase
         return Created($"/api/invoices/{mapped.Invoice.Id}", ApiResponseDto<InvoiceLifecycleResultDto>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesPay)]
     [HttpPost("{id:guid}/payments")]
     public async Task<ActionResult<ApiResponseDto<InvoiceLifecycleResultDto>>> RecordPayment(
         Guid id,
@@ -87,6 +99,7 @@ public class InvoicesController : ControllerBase
         return Ok(ApiResponseDto<InvoiceLifecycleResultDto>.Ok(MapToDto(result.Value), "Invoice payment recorded."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesReturn)]
     [HttpPost("{id:guid}/return")]
     public async Task<ActionResult<ApiResponseDto<InvoiceReturnResultDto>>> RecordReturn(
         Guid id,
@@ -100,6 +113,7 @@ public class InvoicesController : ControllerBase
         return Ok(ApiResponseDto<InvoiceReturnResultDto>.Ok(MapToDto(result.Value), "Invoice return recorded."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesVoid)]
     [HttpPost("{id:guid}/void")]
     public async Task<ActionResult<ApiResponseDto<InvoiceLifecycleResultDto>>> VoidInvoice(
         Guid id,
@@ -113,6 +127,7 @@ public class InvoicesController : ControllerBase
         return Ok(ApiResponseDto<InvoiceLifecycleResultDto>.Ok(MapToDto(result.Value), "Invoice voided."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesCreate)]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<InvoiceDto>>> UpdateDraftInvoice(
         Guid id,
@@ -126,6 +141,7 @@ public class InvoicesController : ControllerBase
         return Ok(ApiResponseDto<InvoiceDto>.Ok(MapToDto(result.Value), "Draft invoice updated."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.InvoicesVoid)]
     [HttpDelete("{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<object>>> DeleteDraftInvoice(
         Guid id,
@@ -140,6 +156,10 @@ public class InvoicesController : ControllerBase
 
     private Guid? GetCurrentUserId()
     {
+        var actorId = _tenantProvider.GetCurrentUserId();
+        if (actorId.HasValue && actorId.Value != Guid.Empty)
+            return actorId.Value;
+
         var claim = User.FindFirst("user_id")?.Value ?? User.FindFirst("sub")?.Value;
         return Guid.TryParse(claim, out var userId) && userId != Guid.Empty ? userId : null;
     }
@@ -179,7 +199,18 @@ public class InvoicesController : ControllerBase
         AmountPaid = invoice.AmountPaid,
         BalanceDue = invoice.BalanceDue,
         DueDate = invoice.DueDate,
-        IssuedAt = invoice.IssuedAt
+        IssuedAt = invoice.IssuedAt,
+        Items = invoice.Items.Select(item => new InvoiceItemDto
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            WarehouseId = item.WarehouseId,
+            BatchId = item.BatchId,
+            UnitId = item.UnitId,
+            Quantity = item.Quantity,
+            UnitPrice = item.UnitPrice,
+            LineTotal = item.LineTotal
+        }).ToList()
     };
 
     private static LedgerEntryDto MapToDto(LedgerEntry entry) => new()

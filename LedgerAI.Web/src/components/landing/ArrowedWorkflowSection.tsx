@@ -1,244 +1,281 @@
 import React, { useState } from 'react';
 import {
-  MessageSquare,
-  Bot,
-  Boxes,
-  ShieldCheck,
-  FileCheck2,
-  CheckCircle2,
-  AlertTriangle,
-  PenTool,
   ArrowRight,
+  AudioLines,
+  FileText,
+  Keyboard,
+  Mail,
+  MessageCircle,
+  ShieldCheck,
+  ShoppingCart,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import aiMascot from '../../assets/img/ledger-icon-ai.jpg';
+import orderWorkflow from '../../assets/img/Order Workflow.jpeg';
 
-type Scenario = 'whatsapp' | 'credit-alert' | 'manual';
+const channels = [
+  {
+    id: 'whatsapp',
+    name: 'WhatsApp Orders',
+    icon: MessageCircle,
+    sample: '50 bori chini bhej dein · customer message',
+    draft: '50 bags · Sugar Grade-A · Central Hub',
+  },
+  {
+    id: 'voice',
+    name: 'Roman Urdu Voice Notes',
+    icon: AudioLines,
+    sample: '“20 carton ghee bhej dein” · voice note',
+    draft: '20 cartons · Banaspati Ghee · needs review',
+  },
+  {
+    id: 'email',
+    name: 'Email Orders',
+    icon: Mail,
+    sample: 'Purchase request · attached order sheet',
+    draft: '12 items · quantities listed',
+  },
+  {
+    id: 'pos',
+    name: 'Counter POS (F1)',
+    icon: ShoppingCart,
+    sample: 'Walk-in order · Counter 01',
+    draft: '4 items · customer and price confirmed',
+  },
+  {
+    id: 'manual',
+    name: 'Manual Entry',
+    icon: Keyboard,
+    sample: 'Order entered by staff at the counter',
+    draft: 'Staff entered · ready to check',
+  },
+];
 
-interface WorkflowStep {
-  id: number;
-  title: string;
-  badge: string;
-  icon: React.ElementType;
-  descriptions: Record<Scenario, string>;
-}
+const approvalSteps = [
+  { number: '01', title: 'Capture', detail: 'Keep the original message with the order details.' },
+  { number: '02', title: 'Set Aside Earliest-Expiry Stock', detail: 'Use the batch that expires soonest first (FEFO) across your godowns.' },
+  { number: '03', title: 'Check Balance & Credit Limit', detail: 'See what the customer owes (DR) or has in credit (CR) before dispatch.' },
+  { number: '04', title: 'Manager Approval', detail: 'A staff member or manager approves before the voucher is issued.' },
+];
+
+const tradeExamples = [
+  {
+    label: 'English',
+    lang: 'en',
+    query: 'Please send 20 cartons of ghee from Central Hub. Check my balance first.',
+    dir: 'ltr' as const,
+  },
+  {
+    label: 'Urdu',
+    lang: 'ur',
+    query: 'مرکزی گودام سے گھی کے 20 کارٹن بھیج دیں۔ پہلے میرا حساب دیکھ لیں۔',
+    dir: 'rtl' as const,
+  },
+  {
+    label: 'Roman Urdu',
+    lang: 'ur-Latn',
+    query: 'Markazi godaam se ghee ke 20 carton bhej dein. Pehle mera hisaab dekh lein.',
+    dir: 'ltr' as const,
+  },
+];
 
 export const ArrowedWorkflowSection: React.FC = () => {
-  const [scenario, setScenario] = useState<Scenario>('whatsapp');
+  const [activeChannel, setActiveChannel] = useState(channels[0].id);
+  const selectedChannel = channels.find((channel) => channel.id === activeChannel) ?? channels[0];
 
-  const steps: WorkflowStep[] = [
-    {
-      id: 1,
-      title: 'WhatsApp, Email & Orders',
-      badge: 'Step 01',
-      icon: MessageSquare,
-      descriptions: {
-        whatsapp: 'Customer sends a voice note: "50 bori chini bhej dein".',
-        'credit-alert': 'Urgent bulk request arrives for ₨ 1,200,000 via WhatsApp.',
-        manual: 'Walk-in buyer orders directly at counter or sales counter desk.',
-      },
-    },
-    {
-      id: 2,
-      title: 'AI Organizes Order Draft',
-      badge: 'Step 02',
-      icon: Bot,
-      descriptions: {
-        whatsapp: 'Audio transcribed; items, quantities & pack sizes organized into a clean draft.',
-        'credit-alert': 'Items organized instantly with SKU matching and current price tier.',
-        manual: 'Operator selects customer & SKUs using fast keyboard search (zero AI needed).',
-      },
-    },
-    {
-      id: 3,
-      title: 'Stock & Khata Check',
-      badge: 'Step 03',
-      icon: Boxes,
-      descriptions: {
-        whatsapp: 'Checks warehouse stock and customer credit balance in real time.',
-        'credit-alert': 'Alert: Order exceeds customer credit limit by ₨ 180,000.',
-        manual: 'Warehouse batch stock verified and unreserved inventory reserved immediately.',
-      },
-    },
-    {
-      id: 4,
-      title: 'Your Approval',
-      badge: 'Step 04',
-      icon: ShieldCheck,
-      descriptions: {
-        whatsapp: 'Fast 1-click confirmation by manager before stock leaves godown.',
-        'credit-alert': 'Manager reviews payment history and decides whether to approve credit.',
-        manual: 'Operator approves pick-slip on the spot or holds for manager review.',
-      },
-    },
-    {
-      id: 5,
-      title: 'Bill & Khata Updated',
-      badge: 'Step 05',
-      icon: FileCheck2,
-      descriptions: {
-        whatsapp: 'Warehouse stock deducted, invoice generated, and WhatsApp receipt sent.',
-        'credit-alert': 'Balance updated with payment terms, Bilty & Mazdoori applied cleanly.',
-        manual: 'Printed invoice slip issued with auto-updated customer Khata dues.',
-      },
-    },
-  ];
+  const QueueCard = () => (
+    <div key={selectedChannel.id} className="h-full rounded-3xl border border-emerald-200 bg-white p-4 shadow-xl shadow-emerald-950/10 animate-fadeIn motion-reduce:animate-none sm:p-5" aria-live="polite">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <p className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-emerald-700">Ready for review</p>
+          <h3 className="mt-1 text-sm font-bold text-slate-900 sm:text-base">Orders to Review</h3>
+        </div>
+        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[9px] font-mono font-bold text-emerald-800 sm:text-[10px]">Needs review</span>
+      </div>
+      <div className="mt-4 space-y-3">
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-[9px] font-mono uppercase tracking-wide text-slate-500">Order came from</p>
+          <p className="mt-1 text-xs font-semibold text-slate-800">{selectedChannel.name}</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{selectedChannel.sample}</p>
+        </div>
+        <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
+          <p className="text-[9px] font-mono uppercase tracking-wide text-emerald-800">Order details</p>
+          <p className="mt-1 text-xs font-bold text-slate-900">{selectedChannel.draft}</p>
+        </div>
+        <div className="flex items-center gap-2 text-[10px] leading-relaxed text-slate-600">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+          Checks earliest-expiring stock and customer balance; a person approves before billing.
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <section id="how-it-works" className="py-20 sm:py-24 bg-[#070B14] border-t border-white/[0.06] relative">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        {/* Section Header */}
-        <div className="max-w-3xl mx-auto mb-10 sm:mb-12">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0B1120] border border-white/[0.08] text-xs font-mono text-emerald-400 mb-3">
-            <span>HOW IT WORKS</span>
+    <section id="how-it-works" className="border-t border-slate-200 bg-white py-20 sm:py-24">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid items-center gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:gap-14">
+          <div>
+            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-emerald-700">01 | Order Intake</p>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+              Orders come in six ways. One list for your team to check.
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-slate-600">
+              WhatsApp text, voice notes, email orders and attachments, counter sales, and manual entry all reach the same order list.
+              Choose a source to see how its details are presented for review.
+            </p>
+            <div className="mt-6 flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <FileText className="h-4 w-4" />
+              </span>
+              <p className="text-xs leading-relaxed text-slate-700">
+                Staff can check order photos and email attachments alongside messages. A person approves before a voucher is issued.
+              </p>
+            </div>
           </div>
-          <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white font-sans">
-            From customer message to settled bill in 5 clear steps
-          </h2>
-          <p className="mt-3.5 text-sm sm:text-base text-slate-400">
-            See how orders, stock checks, and credit limits coordinate smoothly—with your approval always in the loop.
-          </p>
 
-          {/* Scenario Selector Toggle */}
-          <div className="mt-8 inline-flex p-1.5 rounded-full bg-[#0B1120] border border-white/[0.08]">
-            <button
-              onClick={() => setScenario('whatsapp')}
-              className={`px-4 sm:px-5 py-2 rounded-full text-xs font-semibold transition-all flex items-center gap-2 ${
-                scenario === 'whatsapp'
-                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>WhatsApp Order</span>
-            </button>
-            <button
-              onClick={() => setScenario('credit-alert')}
-              className={`px-4 sm:px-5 py-2 rounded-full text-xs font-semibold transition-all flex items-center gap-2 ${
-                scenario === 'credit-alert'
-                  ? 'bg-amber-600 text-white shadow-md shadow-amber-950'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Credit Alert</span>
-            </button>
-            <button
-              onClick={() => setScenario('manual')}
-              className={`px-4 sm:px-5 py-2 rounded-full text-xs font-semibold transition-all flex items-center gap-2 ${
-                scenario === 'manual'
-                  ? 'bg-teal-600 text-white shadow-md shadow-teal-950'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span>Manual Entry</span>
-            </button>
+          <div>
+            <div className="relative hidden min-h-[420px] rounded-3xl border border-slate-200 bg-slate-50 p-4 lg:block">
+              <svg aria-hidden="true" viewBox="0 0 720 420" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+                <defs>
+                  <marker id="ingress-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                    <path d="M0 0 8 4 0 8z" fill="#059669" />
+                  </marker>
+                </defs>
+                {[40, 116, 192, 268, 344].map((y, index) => (
+                  <path
+                    key={y}
+                    d={`M236 ${y} C310 ${y}, 328 ${146 + index * 35}, 414 ${146 + index * 35}`}
+                    fill="none"
+                    stroke={selectedChannel.id === channels[index].id ? '#059669' : '#94A3B8'}
+                    strokeWidth={selectedChannel.id === channels[index].id ? '2.5' : '1.5'}
+                    strokeDasharray="7 7"
+                    markerEnd="url(#ingress-arrow)"
+                    className="transition-colors motion-reduce:transition-none"
+                  />
+                ))}
+              </svg>
+
+              {channels.map((channel, index) => {
+                const Icon = channel.icon;
+                return (
+                  <button
+                    key={channel.id}
+                    type="button"
+                    aria-pressed={activeChannel === channel.id}
+                    onClick={() => setActiveChannel(channel.id)}
+                    style={{ top: `${12 + index * 76}px` }}
+                    className={`absolute left-[2%] z-10 flex min-h-14 w-[32%] items-center gap-2 rounded-2xl border px-3 text-left text-[11px] font-semibold shadow-sm transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 motion-reduce:transition-none ${
+                      activeChannel === channel.id
+                        ? 'border-emerald-400 bg-white text-emerald-900 shadow-md shadow-emerald-900/10'
+                        : 'border-slate-200 bg-white/95 text-slate-700 hover:border-emerald-200'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <span>{channel.name}</span>
+                  </button>
+                );
+              })}
+
+              <div className="absolute bottom-[13%] right-[2%] top-[27%] z-10 w-[40%]">
+                <QueueCard />
+              </div>
+            </div>
+
+            <div className="lg:hidden">
+              <div role="group" aria-label="Order intake channels" className="grid grid-cols-2 gap-2">
+                {channels.map((channel) => {
+                  const Icon = channel.icon;
+                  return (
+                    <button
+                      key={channel.id}
+                      type="button"
+                      aria-pressed={activeChannel === channel.id}
+                      onClick={() => setActiveChannel(channel.id)}
+                      className={`flex min-h-12 items-center gap-2 rounded-xl border px-3 py-2 text-left text-[10px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 motion-reduce:transition-none ${
+                        activeChannel === channel.id ? 'border-emerald-400 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-emerald-700" />
+                      {channel.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <svg aria-hidden="true" viewBox="0 0 360 56" className="h-14 w-full">
+                <defs>
+                  <marker id="ingress-mobile-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                    <path d="M0 0 8 4 0 8z" fill="#059669" />
+                  </marker>
+                </defs>
+                <path d="M180 2v46" fill="none" stroke="#059669" strokeWidth="2" strokeDasharray="6 6" markerEnd="url(#ingress-mobile-arrow)" />
+              </svg>
+              <div className="min-h-[255px]">
+                <QueueCard />
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Desktop Arrowed Row */}
-        <div className="hidden lg:flex items-stretch justify-between gap-2 max-w-6xl mx-auto mb-10">
-          {steps.map((step, idx) => {
-            const Icon = step.icon;
-            const isLast = idx === steps.length - 1;
+        <div className="mt-20 sm:mt-24">
+          <div className="mx-auto mb-8 max-w-3xl text-center">
+            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-emerald-700">Orders in your customers’ words</p>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+              English, Urdu, and Roman Urdu orders—ready for staff to check.
+            </h2>
+            <p className="mt-3 text-sm text-slate-600">Your team can review the details the same way, whichever language the customer uses.</p>
+          </div>
 
-            return (
-              <React.Fragment key={step.id}>
-                {/* Step Card */}
-                <div className="flex-1 p-5 rounded-2xl bg-[#0B1120] border border-white/[0.08] hover:border-emerald-500/30 transition-all text-left flex flex-col justify-between shadow-lg">
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[10px] font-mono font-bold uppercase text-emerald-400">{step.badge}</span>
-                      {step.id === 2 ? (
-                        <img
-                          src={aiMascot}
-                          alt="AI Assistant"
-                          className="w-7 h-7 rounded-lg object-cover border border-emerald-500/30"
-                        />
-                      ) : (
-                        <div className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-emerald-400">
-                          <Icon className="w-3.5 h-3.5" />
-                        </div>
-                      )}
-                    </div>
-                    <h3 className="text-xs font-bold text-white font-sans mb-1.5">{step.title}</h3>
-                    <p className="text-[11px] text-slate-300 leading-relaxed">{step.descriptions[scenario]}</p>
-                  </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            {tradeExamples.map((example) => (
+              <article key={example.label} className="rounded-2xl border border-slate-200 bg-slate-50 p-5 transition-all hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg motion-reduce:transform-none motion-reduce:transition-none">
+                <span className="inline-flex rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-mono font-semibold text-slate-600">
+                  {example.label}
+                </span>
+                <p lang={example.lang} dir={example.dir} className={`mt-4 min-h-[72px] text-sm leading-relaxed text-slate-800 ${example.dir === 'rtl' ? 'text-right' : ''}`}>
+                  “{example.query}”
+                </p>
+                <div className="mt-4 rounded-xl border border-emerald-100 bg-white p-3">
+                  <p className="text-[9px] font-mono font-bold uppercase tracking-wide text-emerald-700">Order details for review</p>
+                  <p className="mt-1 text-xs font-semibold leading-relaxed text-slate-800">20 cartons Ghee · Central Hub · Khata check requested</p>
+                  <p className="mt-1 text-[10px] text-slate-500">Not billed · staff checks first</p>
                 </div>
-
-                {/* SVG Arrowhead Connector (→) */}
-                {!isLast && (
-                  <div className="flex items-center justify-center px-1 text-emerald-400 shrink-0">
-                    <svg
-                      className="w-5 h-5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <line x1="4" y1="12" x2="20" y2="12" />
-                      <polyline points="14 6 20 12 14 18" />
-                    </svg>
-                  </div>
-                )}
-              </React.Fragment>
-            );
-          })}
+              </article>
+            ))}
+          </div>
         </div>
 
-        {/* Mobile Vertical Arrowed Column */}
-        <div className="lg:hidden space-y-3 max-w-md mx-auto mb-8">
-          {steps.map((step, idx) => {
-            const Icon = step.icon;
-            const isLast = idx === steps.length - 1;
+        <div className="mt-20 grid items-center gap-8 lg:mt-24 lg:grid-cols-2 lg:gap-12">
+          <div>
+            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-emerald-700">Before an order is posted</p>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+              Four steps from customer order to approved voucher.
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-slate-600">
+              No bill is issued while stock and the customer balance are checked. A person decides when the order is ready.
+            </p>
 
-            return (
-              <React.Fragment key={step.id}>
-                <div className="p-4 rounded-2xl bg-[#0B1120] border border-white/[0.08] text-left shadow-md">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-mono font-bold uppercase text-emerald-400">{step.badge}</span>
-                    {step.id === 2 ? (
-                      <img
-                        src={aiMascot}
-                        alt="AI Assistant"
-                        className="w-6 h-6 rounded-md object-cover border border-emerald-500/30"
-                      />
-                    ) : (
-                      <Icon className="w-4 h-4 text-emerald-400" />
-                    )}
+            <ol className="relative mt-7 space-y-5 before:absolute before:bottom-5 before:left-[15px] before:top-5 before:w-px before:bg-emerald-200">
+              {approvalSteps.map((step) => (
+                <li key={step.number} className="relative flex gap-4">
+                  <span className="z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-white text-[10px] font-mono font-bold text-emerald-800 shadow-sm">
+                    {step.number}
+                  </span>
+                  <div className="pt-0.5">
+                    <h3 className="text-sm font-bold text-slate-900">Step {step.number} · {step.title}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">{step.detail}</p>
                   </div>
-                  <h3 className="text-sm font-bold text-white mb-1">{step.title}</h3>
-                  <p className="text-xs text-slate-300">{step.descriptions[scenario]}</p>
-                </div>
+                </li>
+              ))}
+            </ol>
+          </div>
 
-                {!isLast && (
-                  <div className="flex justify-center text-emerald-400">
-                    <svg
-                      className="w-5 h-5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <line x1="12" y1="4" x2="12" y2="20" />
-                      <polyline points="6 14 12 20 18 14" />
-                    </svg>
-                  </div>
-                )}
-              </React.Fragment>
-            );
-          })}
-        </div>
-
-        {/* Concise Assurance Pill */}
-        <div className="inline-flex items-center gap-2 text-xs font-mono text-slate-400">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Zero blind auto-shipping · Full manual override available 24/7</span>
+          <figure className="rounded-3xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-200/70 sm:p-3">
+            <div className="flex aspect-[16/9] items-center justify-center rounded-2xl bg-slate-50 p-2 sm:p-4">
+              <img src={orderWorkflow} alt="Order from customer request through staff-approved bill and balance update" className="h-full w-full object-contain" loading="lazy" />
+            </div>
+            <figcaption className="flex items-center justify-between gap-3 px-3 py-3 text-xs">
+              <span className="font-semibold text-slate-900">From order to Udhaar Khata</span>
+              <span className="inline-flex items-center gap-1 font-mono text-emerald-700"><ArrowRight className="h-3 w-3" /> Staff approval</span>
+            </figcaption>
+          </figure>
         </div>
       </div>
     </section>

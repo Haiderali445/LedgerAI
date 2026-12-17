@@ -18,15 +18,18 @@ public class StockOperationsService : IStockOperationsService
 {
     private readonly LedgerDbContext _context;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAuditLogWriter _auditLogWriter;
     private readonly ILogger<StockOperationsService> _logger;
 
     public StockOperationsService(
         LedgerDbContext context,
         ITenantProvider tenantProvider,
+        IAuditLogWriter auditLogWriter,
         ILogger<StockOperationsService> logger)
     {
         _context = context;
         _tenantProvider = tenantProvider;
+        _auditLogWriter = auditLogWriter;
         _logger = logger;
     }
 
@@ -84,6 +87,14 @@ public class StockOperationsService : IStockOperationsService
             };
 
             await _context.StockMovements.AddAsync(movement, cancellationToken);
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "STOCK_ADJUSTED",
+                "StockBatch",
+                batch.Id,
+                newValues: new { batch.WarehouseId, batch.ProductId, MovementType = movement.MovementType.ToString(), QuantityDelta = delta, ProjectedOnHand = projectedOnHand },
+                userId: actorId,
+                cancellationToken: cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -218,6 +229,14 @@ public class StockOperationsService : IStockOperationsService
             };
 
             await _context.StockMovements.AddRangeAsync(new[] { outMovement, inMovement }, cancellationToken);
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "STOCK_TRANSFERRED",
+                "StockBatch",
+                sourceBatch.Id,
+                newValues: new { TransferReferenceId = transferRefId, dto.SourceWarehouseId, dto.DestinationWarehouseId, dto.ProductId, DestinationBatchId = destBatch.Id, Quantity = qty },
+                userId: actorId,
+                cancellationToken: cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 

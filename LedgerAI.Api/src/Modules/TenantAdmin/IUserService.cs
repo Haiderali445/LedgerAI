@@ -14,7 +14,38 @@ public interface IUserService
 
     Task<Result<User>> CreateUserAsync(CreateUserDto dto, CancellationToken cancellationToken = default);
 
-    Task<Result<User>> UpdateUserAsync(Guid id, UpdateUserDto dto, CancellationToken cancellationToken = default);
+    Task<Result<User>> UpdateUserAsync(
+        Guid id,
+        UpdateUserDto dto,
+        Guid? actorId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<User>> SetUserPasswordAsync(
+        Guid id,
+        string newPassword,
+        Guid? actorId,
+        CancellationToken cancellationToken = default);
 
     Task<Result<User>> DeactivateUserAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<User>>> GetPlatformCompanyUsersAsync(
+        Guid companyId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<User>> GetPlatformCompanyUserAsync(
+        Guid companyId,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<User>> CreatePlatformCompanyUserAsync(
+        Guid companyId,
+        CreateUserDto dto,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<User>> ResetPlatformCompanyUserPasswordAsync(
+        Guid companyId,
+        Guid userId,
+        string newPassword,
+        Guid? actorId,
+        CancellationToken cancellationToken = default);
 }

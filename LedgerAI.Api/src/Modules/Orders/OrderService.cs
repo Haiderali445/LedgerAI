@@ -1,4 +1,5 @@
 using LedgerAI.Api.Core.Common;
+using LedgerAI.Api.Core.Enums;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Data.Context;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,12 @@ public class OrderService : IOrderService
         _logger = logger;
     }
 
-    public async Task<Result<IReadOnlyList<Order>>> GetOrdersAsync(CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<Order>>> GetOrdersAsync(
+        OrderStatus? status = null,
+        Guid? accountId = null,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
+        CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
         if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
@@ -29,11 +35,25 @@ public class OrderService : IOrderService
 
         try
         {
-            var orders = await _context.Orders
+            var query = _context.Orders
                 .AsNoTracking()
                 .Include(o => o.Account)
                 .Include(o => o.Items)
-                .Where(o => o.TenantId == tenantId.Value)
+                .Where(o => o.TenantId == tenantId.Value);
+
+            if (status.HasValue)
+                query = query.Where(o => o.OrderStatus == status.Value);
+
+            if (accountId.HasValue)
+                query = query.Where(o => o.AccountId == accountId.Value);
+
+            if (fromDate.HasValue)
+                query = query.Where(o => o.CreatedAt >= fromDate.Value);
+
+            if (toDate.HasValue)
+                query = query.Where(o => o.CreatedAt <= toDate.Value);
+
+            var orders = await query
                 .OrderByDescending(o => o.CreatedAt)
                 .ToListAsync(cancellationToken);
 

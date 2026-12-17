@@ -1,16 +1,31 @@
 import React from 'react';
-import { cn } from '../../utils/cn';
+import { cn } from '@/lib/cn';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   hover?: boolean;
+  padding?: 'none' | 'sm' | 'md' | 'lg';
 }
 
-export const Card: React.FC<CardProps> = ({ children, className, hover = false, ...props }) => {
+export const Card: React.FC<CardProps> = ({
+  children,
+  className,
+  hover = false,
+  padding = 'md',
+  ...props
+}) => {
+  const paddings = {
+    none: '',
+    sm: 'p-3',
+    md: 'p-4',
+    lg: 'p-6',
+  };
+
   return (
     <div
       className={cn(
-        'bg-slate-900/80 backdrop-blur-sm border border-slate-800/80 rounded-xl p-5 shadow-sm',
-        hover && 'hover:border-slate-700 hover:shadow-md transition-all duration-200',
+        'bg-surface border border-borderSubtle rounded-lg shadow-card',
+        paddings[padding],
+        hover && 'hover:border-borderStrong transition-colors duration-150',
         className
       )}
       {...props}

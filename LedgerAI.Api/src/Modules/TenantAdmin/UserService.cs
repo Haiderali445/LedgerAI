@@ -1,9 +1,9 @@
-using System.Security.Cryptography;
 using LedgerAI.Api.Core.Common;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Context;
 using LedgerAI.Api.Data.Dtos.Users;
+using LedgerAI.Api.Modules.Operations;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -14,15 +14,18 @@ public class UserService : IUserService
     private readonly LedgerDbContext _context;
     private readonly ITenantProvider _tenantProvider;
     private readonly ILogger<UserService> _logger;
+    private readonly IAuditLogWriter _auditLogWriter;
 
     public UserService(
         LedgerDbContext context,
         ITenantProvider tenantProvider,
-        ILogger<UserService> logger)
+        ILogger<UserService> logger,
+        IAuditLogWriter auditLogWriter)
     {
         _context = context;
         _tenantProvider = tenantProvider;
         _logger = logger;
+        _auditLogWriter = auditLogWriter;
     }
 
     public async Task<Result<IReadOnlyList<User>>> GetUsersAsync(
@@ -99,6 +102,12 @@ public class UserService : IUserService
         var validationError = ValidateUserInput(dto.UserCode, dto.FullName, dto.Email, dto.Role, out var canonicalRole);
         if (validationError is not null)
             return Result.Failure<User>(validationError);
+        if (!string.IsNullOrWhiteSpace(dto.Password))
+        {
+            var passwordError = PasswordSecurity.ValidateNewPassword(dto.Password);
+            if (passwordError is not null)
+                return Result.Failure<User>(passwordError);
+        }
 
         var normalizedCode = dto.UserCode.Trim();
         var normalizedEmail = dto.Email.Trim();
@@ -132,7 +141,7 @@ public class UserService : IUserService
                 UserCode = normalizedCode,
                 FullName = dto.FullName.Trim(),
                 Email = normalizedEmail,
-                PasswordHash = string.IsNullOrWhiteSpace(dto.Password) ? null : HashPassword(dto.Password),
+                PasswordHash = string.IsNullOrWhiteSpace(dto.Password) ? null : PasswordSecurity.Hash(dto.Password),
                 Role = canonicalRole,
                 IsActive = dto.IsActive,
                 CreatedAt = DateTimeOffset.UtcNow
@@ -155,7 +164,11 @@ public class UserService : IUserService
         }
     }
 
-    public async Task<Result<User>> UpdateUserAsync(Guid id, UpdateUserDto dto, CancellationToken cancellationToken = default)
+    public async Task<Result<User>> UpdateUserAsync(
+        Guid id,
+        UpdateUserDto dto,
+        Guid? actorId,
+        CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
         if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
@@ -164,6 +177,17 @@ public class UserService : IUserService
         var validationError = ValidateUserInput(dto.UserCode, dto.FullName, dto.Email, dto.Role, out var canonicalRole);
         if (validationError is not null)
             return Result.Failure<User>(validationError);
+        if (!string.IsNullOrWhiteSpace(dto.Password))
+        {
+            if (!actorId.HasValue || actorId.Value == Guid.Empty)
+                return Result.Failure<User>("Authenticated actor context is invalid.");
+            if (actorId == id)
+                return Result.Failure<User>("Use self-service password change to update your own password.");
+
+            var passwordError = PasswordSecurity.ValidateNewPassword(dto.Password);
+            if (passwordError is not null)
+                return Result.Failure<User>(passwordError);
+        }
 
         var normalizedCode = dto.UserCode.Trim();
         var normalizedEmail = dto.Email.Trim();
@@ -175,6 +199,12 @@ public class UserService : IUserService
 
             if (user is null)
                 return Result.Failure<User>("User not found.");
+
+            if (await IsPlatformOwnerAccountAsync(user, cancellationToken) && actorId != id &&
+                (!dto.IsActive || !string.Equals(canonicalRole, AppRoles.Owner, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Result.Failure<User>("Only the platform Owner can deactivate or change the role of this account.");
+            }
 
             var duplicateCode = await _context.Users
                 .AsNoTracking()
@@ -197,7 +227,11 @@ public class UserService : IUserService
             user.IsActive = dto.IsActive;
 
             if (!string.IsNullOrWhiteSpace(dto.Password))
-                user.PasswordHash = HashPassword(dto.Password);
+            {
+                var hadPassword = !string.IsNullOrWhiteSpace(user.PasswordHash);
+                user.PasswordHash = PasswordSecurity.Hash(dto.Password);
+                await WritePasswordAuditAsync(tenantId.Value, user, actorId, hadPassword, cancellationToken);
+            }
 
             await _context.SaveChangesAsync(cancellationToken);
 
@@ -215,6 +249,38 @@ public class UserService : IUserService
         }
     }
 
+    public async Task<Result<User>> SetUserPasswordAsync(
+        Guid id,
+        string newPassword,
+        Guid? actorId,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = _tenantProvider.GetCurrentTenantId();
+        if (!tenantId.HasValue || tenantId.Value == Guid.Empty)
+            return Result.Failure<User>("Tenant context is not set.");
+        if (!actorId.HasValue || actorId.Value == Guid.Empty)
+            return Result.Failure<User>("Authenticated actor context is invalid.");
+        if (actorId.Value == id)
+            return Result.Failure<User>("Use self-service password change to update your own password.");
+
+        var validationError = PasswordSecurity.ValidateNewPassword(newPassword);
+        if (validationError is not null)
+            return Result.Failure<User>(validationError);
+
+        var user = await _context.Users.FirstOrDefaultAsync(
+            candidate => candidate.TenantId == tenantId.Value && candidate.Id == id,
+            cancellationToken);
+        if (user is null)
+            return Result.Failure<User>("User not found.");
+
+        var hadPassword = !string.IsNullOrWhiteSpace(user.PasswordHash);
+        user.PasswordHash = PasswordSecurity.Hash(newPassword);
+        await WritePasswordAuditAsync(tenantId.Value, user, actorId, hadPassword, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(user);
+    }
+
     public async Task<Result<User>> DeactivateUserAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
@@ -228,6 +294,9 @@ public class UserService : IUserService
 
             if (user is null)
                 return Result.Failure<User>("User not found.");
+
+            if (await IsPlatformOwnerAccountAsync(user, cancellationToken) && _tenantProvider.GetCurrentUserId() != user.Id)
+                return Result.Failure<User>("Only the platform Owner can deactivate this account.");
 
             user.IsActive = false;
             await _context.SaveChangesAsync(cancellationToken);
@@ -243,6 +312,91 @@ public class UserService : IUserService
         {
             _logger.LogError(ex, "Error deactivating user {UserId} for tenant {TenantId}", id, tenantId);
             return Result.Failure<User>(ex.Message);
+        }
+    }
+
+    public Task<Result<IReadOnlyList<User>>> GetPlatformCompanyUsersAsync(
+        Guid companyId,
+        CancellationToken cancellationToken = default) =>
+        WithPlatformCompanyTenantAsync(
+            companyId,
+            () => GetUsersAsync(cancellationToken: cancellationToken),
+            cancellationToken);
+
+    public Task<Result<User>> GetPlatformCompanyUserAsync(
+        Guid companyId,
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        WithPlatformCompanyTenantAsync(
+            companyId,
+            () => GetUserByIdAsync(userId, cancellationToken),
+            cancellationToken);
+
+    public Task<Result<User>> CreatePlatformCompanyUserAsync(
+        Guid companyId,
+        CreateUserDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Password))
+            return Task.FromResult(Result.Failure<User>("A password is required when provisioning a company user."));
+
+        return WithPlatformCompanyTenantAsync(
+            companyId,
+            () => CreateUserAsync(dto, cancellationToken),
+            cancellationToken);
+    }
+
+    public Task<Result<User>> ResetPlatformCompanyUserPasswordAsync(
+        Guid companyId,
+        Guid userId,
+        string newPassword,
+        Guid? actorId,
+        CancellationToken cancellationToken = default) =>
+        WithPlatformCompanyTenantAsync(
+            companyId,
+            () => SetUserPasswordAsync(userId, newPassword, actorId, cancellationToken),
+            cancellationToken);
+
+    private async Task<Result<T>> WithPlatformCompanyTenantAsync<T>(
+        Guid companyId,
+        Func<Task<Result<T>>> operation,
+        CancellationToken cancellationToken)
+    {
+        var platformTenantId = _tenantProvider.GetCurrentTenantId();
+        var platformTenantCode = _tenantProvider.GetCurrentTenantCode();
+        if (!platformTenantId.HasValue ||
+            !string.Equals(_tenantProvider.GetCurrentUserRole(), AppRoles.Owner, StringComparison.OrdinalIgnoreCase) ||
+            !await _context.Tenants.AnyAsync(
+                tenant => tenant.Id == platformTenantId.Value && tenant.IsPlatformTenant,
+                cancellationToken))
+        {
+            return Result.Failure<T>("Only the Platform Master Owner can manage company accounts.");
+        }
+
+        var company = await _context.Tenants
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                tenant => tenant.Id == companyId && !tenant.IsPlatformTenant,
+                cancellationToken);
+        if (company is null)
+            return Result.Failure<T>("Company not found.");
+
+        await _context.Database.CloseConnectionAsync();
+        _tenantProvider.SetTenant(company.Id, company.TenantCode);
+        try
+        {
+            return await operation();
+        }
+        finally
+        {
+            try
+            {
+                await _context.Database.CloseConnectionAsync();
+            }
+            finally
+            {
+                _tenantProvider.SetTenant(platformTenantId.Value, platformTenantCode);
+            }
         }
     }
 
@@ -281,17 +435,31 @@ public class UserService : IUserService
             r => string.Equals(r, role.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string HashPassword(string plainText)
-    {
-        var salt = RandomNumberGenerator.GetBytes(16);
-        var hash = Rfc2898DeriveBytes.Pbkdf2(
-            plainText,
-            salt,
-            100_000,
-            HashAlgorithmName.SHA256,
-            32);
-        return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
-    }
+    private Task<bool> IsPlatformOwnerAccountAsync(User user, CancellationToken cancellationToken) =>
+        string.Equals(user.Role, AppRoles.Owner, StringComparison.OrdinalIgnoreCase)
+            ? _context.Tenants.AnyAsync(
+                tenant => tenant.Id == user.TenantId && tenant.IsPlatformTenant,
+                cancellationToken)
+            : Task.FromResult(false);
+
+    private Task WritePasswordAuditAsync(
+        Guid tenantId,
+        User user,
+        Guid? actorId,
+        bool hadPassword,
+        CancellationToken cancellationToken) =>
+        _auditLogWriter.WriteAsync(
+            tenantId,
+            "USER_PASSWORD_RESET",
+            nameof(User),
+            user.Id,
+            oldValues: new { HasPassword = hadPassword },
+            newValues: new { HasPassword = true },
+            userId: actorId,
+            actorSnapshot: string.IsNullOrWhiteSpace(_tenantProvider.GetCurrentUserCode())
+                ? null
+                : $"{_tenantProvider.GetCurrentUserCode()} ({_tenantProvider.GetCurrentUserRole() ?? "User"})",
+            cancellationToken: cancellationToken);
 
     private static string MapDbConstraintError(DbUpdateException ex)
     {

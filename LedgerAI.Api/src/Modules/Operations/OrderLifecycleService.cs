@@ -27,17 +27,23 @@ public class OrderLifecycleService : IOrderLifecycleService
 
     private readonly LedgerDbContext _context;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAuditLogWriter _auditLogWriter;
     private readonly ILogger<OrderLifecycleService> _logger;
 
     public OrderLifecycleService(
         LedgerDbContext context,
         ITenantProvider tenantProvider,
+        IAuditLogWriter auditLogWriter,
         ILogger<OrderLifecycleService> logger)
     {
         _context = context;
         _tenantProvider = tenantProvider;
+        _auditLogWriter = auditLogWriter;
         _logger = logger;
     }
+
+    public static decimal CalculateOrderTotal(IEnumerable<OrderItem> items) =>
+        Round4(items.Sum(i => Round4(i.OrderedQuantity * i.OrderedUnitPrice)));
 
     public async Task<Result<OrderLifecycleResult>> CreateAndRouteOrderAsync(
         CreateOrderDto dto,
@@ -344,6 +350,16 @@ public class OrderLifecycleService : IOrderLifecycleService
                 return Result.Failure<OrderLifecycleResult>(reserveResult.Error!);
             }
 
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "ORDER_APPROVED",
+                "Order",
+                order.Id,
+                oldValues: new { OrderStatus = nameof(OrderStatus.PendingApproval) },
+                newValues: new { OrderStatus = nameof(OrderStatus.Validated), order.TotalAmount, CreditExposure = creditExposure },
+                userId: approverId.Value,
+                cancellationToken: cancellationToken);
+
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -396,6 +412,15 @@ public class OrderLifecycleService : IOrderLifecycleService
             order.RequiresApproval = false;
             if (!string.IsNullOrWhiteSpace(dto?.Reason))
                 order.ApprovalReason = dto.Reason.Trim();
+
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "ORDER_REJECTED",
+                "Order",
+                order.Id,
+                oldValues: new { OrderStatus = nameof(OrderStatus.PendingApproval) },
+                newValues: new { OrderStatus = nameof(OrderStatus.Rejected), order.ApprovalReason },
+                cancellationToken: cancellationToken);
 
             await _context.SaveChangesAsync(cancellationToken);
 
@@ -466,6 +491,15 @@ public class OrderLifecycleService : IOrderLifecycleService
             order.RequiresApproval = false;
             if (!string.IsNullOrWhiteSpace(dto?.Reason))
                 order.ApprovalReason = dto.Reason.Trim();
+
+            await _auditLogWriter.WriteAsync(
+                tenantId.Value,
+                "ORDER_CANCELLED",
+                "Order",
+                order.Id,
+                oldValues: new { OrderStatus = previousStatus.ToString(), CreditExposure = creditExposure },
+                newValues: new { OrderStatus = nameof(OrderStatus.Cancelled), ReleasedReservations = openReservations.Count },
+                cancellationToken: cancellationToken);
 
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -797,6 +831,9 @@ public class OrderLifecycleService : IOrderLifecycleService
                 remainingBaseQty = Round4(remainingBaseQty - takeBaseQty);
             }
         }
+
+        // Keep header TotalAmount in exact 4-decimal sync after any split-batch rounding
+        order.TotalAmount = CalculateOrderTotal(order.Items);
 
         if (creditExposure > 0m)
         {

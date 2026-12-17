@@ -1,4 +1,5 @@
 using LedgerAI.Api.Core.Common;
+using LedgerAI.Api.Core.Enums;
 using LedgerAI.Api.Core.Interfaces;
 using LedgerAI.Api.Data.Context;
 using Microsoft.EntityFrameworkCore;
@@ -150,12 +151,7 @@ public class InventoryService : IInventoryService
             await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
             await _context.StockBatches.AddAsync(batch, cancellationToken);
-
-            if (batch.QuantityOnHand > 0)
-            {
-                await UpsertStockItemDeltaAsync(tenantId.Value, batch.WarehouseId, batch.ProductId, batch.QuantityOnHand, cancellationToken);
-            }
-
+            // Aggregate stock_items is maintained exclusively by PostgreSQL stock_batches triggers.
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -370,6 +366,9 @@ public class InventoryService : IInventoryService
     public async Task<Result<IReadOnlyList<StockMovement>>> GetMovementsAsync(
         Guid? productId = null,
         Guid? warehouseId = null,
+        StockMovementType? movementType = null,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
@@ -387,6 +386,15 @@ public class InventoryService : IInventoryService
 
             if (warehouseId.HasValue)
                 query = query.Where(m => m.WarehouseId == warehouseId.Value);
+
+            if (movementType.HasValue)
+                query = query.Where(m => m.MovementType == movementType.Value);
+
+            if (fromDate.HasValue)
+                query = query.Where(m => m.CreatedAt >= fromDate.Value);
+
+            if (toDate.HasValue)
+                query = query.Where(m => m.CreatedAt <= toDate.Value);
 
             var movements = await query
                 .OrderByDescending(m => m.CreatedAt)
@@ -443,13 +451,6 @@ public class InventoryService : IInventoryService
 
             batch.QuantityOnHand = newBatchQty;
 
-            await UpsertStockItemDeltaAsync(
-                tenantId.Value,
-                movement.WarehouseId,
-                movement.ProductId,
-                movement.QuantityDelta,
-                cancellationToken);
-
             movement.TenantId = tenantId.Value;
             movement.ReferenceType = movement.ReferenceType.Trim();
             movement.CreatedAt = DateTimeOffset.UtcNow;
@@ -469,38 +470,6 @@ public class InventoryService : IInventoryService
         {
             _logger.LogError(ex, "Error recording stock movement for tenant {TenantId}", tenantId);
             return Result.Failure<StockMovement>(ex.Message);
-        }
-    }
-
-    private async Task UpsertStockItemDeltaAsync(
-        Guid tenantId,
-        Guid warehouseId,
-        Guid productId,
-        decimal quantityDelta,
-        CancellationToken cancellationToken)
-    {
-        var stockItem = await _context.StockItems
-            .FirstOrDefaultAsync(
-                s => s.TenantId == tenantId && s.WarehouseId == warehouseId && s.ProductId == productId,
-                cancellationToken);
-
-        if (stockItem is null)
-        {
-            stockItem = new StockItem
-            {
-                TenantId = tenantId,
-                WarehouseId = warehouseId,
-                ProductId = productId,
-                QuantityOnHand = quantityDelta,
-                QuantityReserved = 0m,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
-            await _context.StockItems.AddAsync(stockItem, cancellationToken);
-        }
-        else
-        {
-            stockItem.QuantityOnHand += quantityDelta;
-            stockItem.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }
 

@@ -26,6 +26,7 @@ public class LedgerDbContext : DbContext
     // Tenant & Identity
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<TenantPermission> TenantPermissions => Set<TenantPermission>();
 
     // Catalog
     public DbSet<Category> Categories => Set<Category>();
@@ -392,6 +393,32 @@ public class LedgerDbContext : DbContext
             entity.Property(log => log.NewValuesJson).HasColumnName("new_values").HasColumnType("jsonb");
             entity.HasIndex(log => new { log.TenantId, log.EntityName, log.EntityId, log.CreatedAt })
                 .HasDatabaseName("idx_audit_entity");
+        });
+
+        modelBuilder.Entity<TenantPermission>(entity =>
+        {
+            entity.Property(p => p.Role).HasMaxLength(30);
+            entity.Property(p => p.PermissionKey).HasMaxLength(80).IsRequired();
+            entity.HasIndex(p => new { p.TenantId, p.Role, p.PermissionKey })
+                .IsUnique()
+                .HasFilter("user_id IS NULL")
+                .HasDatabaseName("uq_tenant_permissions_role");
+            entity.HasIndex(p => new { p.TenantId, p.UserId, p.PermissionKey })
+                .IsUnique()
+                .HasFilter("user_id IS NOT NULL")
+                .HasDatabaseName("uq_tenant_permissions_user");
+            entity.HasOne(p => p.User).WithMany()
+                .HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Tenant>(entity =>
+        {
+            entity.Property(tenant => tenant.IsPlatformTenant)
+                .HasColumnName("is_platform_tenant")
+                .HasDefaultValue(false);
+            entity.Property(tenant => tenant.AllowedFeaturesJson)
+                .HasColumnType("jsonb")
+                .HasDefaultValueSql("'{}'::jsonb");
         });
     }
 

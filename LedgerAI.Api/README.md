@@ -364,22 +364,38 @@ flowchart LR
 
 ### Complete REST, Webhook, Hub & Docs Endpoints
 
-> **70 endpoints** across System, Users, Catalog, Inventory & Stock Operations, Accounts & Udhaar Khata Ledger Lifecycle, Orders Lifecycle, Dual-Series Invoicing (`00`/`01`), AI, Webhooks & SignalR.
+> **81 endpoints** across System, Auth (JWT), Company (Tenant) Management & Permissions, Users, Catalog, Inventory & Stock Operations, Accounts & Udhaar Khata Ledger Lifecycle, Orders Lifecycle, Dual-Series Invoicing (`00`/`01`), AI, Webhooks & SignalR.
 
-| # | Area | Method | Endpoint | Headers | Route / Query Params | Request Body (DTO Fields) | Response & Status Codes |
+* **Authentication:** Protected endpoints require `Authorization: Bearer <jwt>` (issued via `POST /api/auth/login` or `POST /api/company/register`). When authenticated, `X-Tenant-Id` (if sent) must match the JWT's `tenant_id` claim (`403 Forbidden` on mismatch).
+* **Public Endpoints:** `/health`, `/api/metadata`, `/api/webhooks/whatsapp`, `/api/auth/login`, `/api/company/register`, and `GET /api/catalog/products` (kept anonymous with `X-Tenant-Id` for `cron-job.org` keep-alive).
+
+| # | Area | Method | Endpoint | Headers / Auth | Route / Query Params | Request Body (DTO Fields) | Response & Status Codes |
 | :---: | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | **System** | `GET` | `/api/metadata` | Optional `X-Correlation-ID` | — | — | `200 OK`: `ApiResponseDto<object>` (`Application`, `Version`, `Framework`, `Status`, `Environment`, `DatabaseEngine`, `ServerTimeUtc`) |
-| 2 | **System** | `GET` | `/health` | Optional `X-Correlation-ID` | — | — | `200 OK`: `text/plain` (`Healthy`) |
+| 1 | **System** | `GET` | `/api/metadata` | Optional `X-Correlation-ID` *(public)* | — | — | `200 OK`: `ApiResponseDto<object>` (`Application`, `Version`, `Framework`, `Status`, `Environment`, `DatabaseEngine`, `ServerTimeUtc`) |
+| 2 | **System** | `GET` | `/health` | Optional `X-Correlation-ID` *(public)* | — | — | `200 OK`: `text/plain` (`Healthy`) |
 | 3 | **Docs** *(Dev)* | `GET` | `/openapi/v1.json` | — | — | — | `200 OK`: OpenAPI 3.x JSON specification |
 | 4 | **Docs** *(Dev)* | `GET` | `/scalar/v1` | — | — | — | `200 OK`: Scalar interactive API documentation UI |
 | | | | | | | | |
-| 5 | **Users** | `GET` | `/api/users` | `X-Tenant-Id` *(required)* | Query: `role` (`string?`), `isActive` (`bool?`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<UserDto>>` (`Id`, `TenantId`, `UserCode`, `FullName`, `Email`, `Role`, `IsActive`, `HasPassword`, `CreatedAt`)<br>`400` / `401`: failure |
-| 6 | **Users** | `GET` | `/api/users/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserDto>`<br>`404 Not Found` / `401`: failure |
-| 7 | **Users** | `POST` | `/api/users` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateUserDto`: `UserCode`, `FullName`, `Email`, `Role` (`Owner`\|`Admin`\|`Manager`\|`Operator`\|`Viewer`), `Password?`, `IsActive` | `201 Created` (`Location: /api/users/{id}`): `ApiResponseDto<UserDto>`<br>`400` / `409 Conflict` / `401`: failure |
-| 8 | **Users** | `PUT` | `/api/users/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateUserDto`: `UserCode`, `FullName`, `Email`, `Role`, `Password?`, `IsActive` | `200 OK`: `ApiResponseDto<UserDto>`<br>`404` / `409` / `400` / `401`: failure |
-| 9 | **Users** | `DELETE` | `/api/users/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserDto>` (deactivated, `IsActive=false`)<br>`404` / `400`/`409` (FK constraint) / `401`: failure |
+| 5 | **Auth** | `POST` | `/api/auth/login` | Optional `X-Tenant-Id` *(public)*, `Content-Type: application/json` | — | `LoginRequestDto`: `Identifier` (email or `userCode`), `Password`, `TenantId?`, `TenantCode?` | `200 OK`: `ApiResponseDto<LoginResponseDto>` (`AccessToken`, `TokenType`, `ExpiresInSeconds`, `ExpiresAtUtc`, `User`)<br>`401 Unauthorized`: invalid credentials |
+| 6 | **Auth** | `GET` | `/api/auth/me` | `Authorization: Bearer <jwt>` | — | — | `200 OK`: `ApiResponseDto<AuthUserDto>` (profile + effective `Permissions[]`)<br>`401` / `403`: failure |
+| 7 | **Auth** | `POST` | `/api/auth/refresh` | `Authorization: Bearer <jwt>` | — | — | `200 OK`: `ApiResponseDto<LoginResponseDto>`<br>`401` / `403`: failure |
+| 8 | **Auth** | `POST` | `/api/auth/logout` | `Authorization: Bearer <jwt>` | — | — | `200 OK`: `ApiResponseDto<object>` (`{ loggedOut: true }`) |
 | | | | | | | | |
-| 10 | **Catalog — Products** | `GET` | `/api/catalog/products` | `X-Tenant-Id` *(required)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<ProductDto>>` (`Id`, `ProductCode`, `Name`, `CategoryId`, `CategoryName`, `BaseUnitId`, `BaseUnitCode`, `DefaultSalesPrice`, `DefaultPurchasePrice`, `MinimumStock`, `IsActive`)<br>`400` / `401`: failure |
+| 9 | **Company** | `POST` | `/api/company/register` | Public, `Content-Type: application/json` | — | `RegisterCompanyRequestDto`: `TenantCode`, `BusinessName`, `DomainSlug?`, `WhatsAppPhoneNumberId?`, `NtnNo?`, `StrnNo?`, `CurrencyCode`, `OwnerUserCode`, `OwnerFullName`, `OwnerEmail`, `OwnerPassword` | `201 Created`: `ApiResponseDto<RegisterCompanyResponseDto>` (`Company`, `Owner`, `AccessToken`, `ExpiresAtUtc`)<br>`400` / `409 Conflict`: failure |
+| 10 | **Company** | `GET` | `/api/company` | `Authorization: Bearer <jwt>` | — | — | `200 OK`: `ApiResponseDto<CompanyProfileDto>`<br>`401` / `403` / `404`: failure |
+| 11 | **Company** | `PUT` | `/api/company` | `Bearer <jwt>`, `perm:company.manage` | — | `UpdateCompanyProfileDto`: `BusinessName`, `DomainSlug?`, `WhatsAppPhoneNumberId?`, `NtnNo?`, `StrnNo?`, `CurrencyCode` | `200 OK`: `ApiResponseDto<CompanyProfileDto>`<br>`400` / `403` / `409`: failure |
+| 12 | **Company** | `GET` | `/api/company/permissions` | `Bearer <jwt>`, `perm:company.manage` | — | — | `200 OK`: `ApiResponseDto<PermissionMatrixDto>` (`AvailablePermissions[]`, `Roles[]`)<br>`401` / `403`: failure |
+| 13 | **Company** | `PUT` | `/api/company/permissions/roles/{role}` | `Bearer <jwt>`, `perm:company.manage` | Route: `role` (`Owner`\|`Admin`\|`Manager`\|`Operator`\|`Viewer`) | `UpdatePermissionsDto`: `Permissions[]` (`PermissionKey`, `IsGranted`) | `200 OK`: `ApiResponseDto<RolePermissionsDto>`<br>`400` / `403`: failure |
+| | | | | | | | |
+| 14 | **Users** | `GET` | `/api/users` | `Bearer <jwt>`, `perm:users.manage` | Query: `role` (`string?`), `isActive` (`bool?`) | — | `200 OK`: `ApiResponseDto<IReadOnlyList<UserDto>>` (`Id`, `TenantId`, `UserCode`, `FullName`, `Email`, `Role`, `IsActive`, `HasPassword`, `CreatedAt`)<br>`400` / `401` / `403`: failure |
+| 15 | **Users** | `GET` | `/api/users/{id}` | `Bearer <jwt>`, `perm:users.manage` | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserDto>`<br>`404 Not Found` / `401` / `403`: failure |
+| 16 | **Users** | `POST` | `/api/users` | `Bearer <jwt>`, `perm:users.manage` | — | `CreateUserDto`: `UserCode`, `FullName`, `Email`, `Role` (`Owner`\|`Admin`\|`Manager`\|`Operator`\|`Viewer`), `Password?`, `IsActive` | `201 Created` (`Location: /api/users/{id}`): `ApiResponseDto<UserDto>`<br>`400` / `409 Conflict` / `401` / `403`: failure |
+| 17 | **Users** | `PUT` | `/api/users/{id}` | `Bearer <jwt>`, `perm:users.manage` | Route: `id` (`Guid`) | `UpdateUserDto`: `UserCode`, `FullName`, `Email`, `Role`, `Password?`, `IsActive` | `200 OK`: `ApiResponseDto<UserDto>`<br>`404` / `409` / `400` / `401` / `403`: failure |
+| 18 | **Users** | `DELETE` | `/api/users/{id}` | `Bearer <jwt>`, `perm:users.manage` | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserDto>` (deactivated, `IsActive=false`)<br>`404` / `400`/`409` / `401` / `403`: failure |
+| 19 | **Users** | `GET` | `/api/users/{id}/permissions` | `Bearer <jwt>`, `perm:users.manage` | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<UserPermissionsDto>` (`UserId`, `UserCode`, `Role`, `EffectivePermissions[]`, `Overrides[]`)<br>`404` / `403`: failure |
+| 20 | **Users** | `PUT` | `/api/users/{id}/permissions` | `Bearer <jwt>`, `perm:users.manage` | Route: `id` (`Guid`) | `UpdatePermissionsDto`: `Permissions[]` (`PermissionKey`, `IsGranted`) | `200 OK`: `ApiResponseDto<UserPermissionsDto>`<br>`400` / `404` / `403`: failure |
+| | | | | | | | |
+| 21 | **Catalog — Products** | `GET` | `/api/catalog/products` | `X-Tenant-Id` *(public for `cron-job.org`)* | — | — | `200 OK`: `ApiResponseDto<IReadOnlyList<ProductDto>>` (`Id`, `ProductCode`, `Name`, `CategoryId`, `CategoryName`, `BaseUnitId`, `BaseUnitCode`, `DefaultSalesPrice`, `DefaultPurchasePrice`, `MinimumStock`, `IsActive`)<br>`400` / `401`: failure |
 | 11 | **Catalog — Products** | `GET` | `/api/catalog/products/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<ProductDto>`<br>`404` / `401`: failure |
 | 12 | **Catalog — Products** | `POST` | `/api/catalog/products` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `CreateProductDto`: `ProductCode`, `Name`, `CategoryId?`, `BaseUnitId`, `SecondaryUnitId?`, `PackSize`, `Barcode?`, `DefaultPurchasePrice`, `DefaultSalesPrice`, `MinimumStock`, `IsService`, `IsActive`, `AttributesJson?` | `201 Created`: `ApiResponseDto<ProductDto>`<br>`400` / `409` / `401`: failure |
 | 13 | **Catalog — Products** | `PUT` | `/api/catalog/products/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateProductDto`: `ProductCode`, `Name`, `CategoryId?`, `BaseUnitId`, `SecondaryUnitId?`, `PackSize`, `Barcode?`, `DefaultPurchasePrice`, `DefaultSalesPrice`, `MinimumStock`, `IsService`, `IsActive`, `AttributesJson?` | `200 OK`: `ApiResponseDto<ProductDto>`<br>`404` / `409` / `400` / `401`: failure |
@@ -443,7 +459,7 @@ flowchart LR
 | 62 | **Invoicing** | `PUT` | `/api/invoices/{id}` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `UpdateDraftInvoiceDto`: `TransporterAccountId?`, `BiltyNumber?`, `DiscountAmount`, `DueDate?`, `Notes?` | `200 OK`: `ApiResponseDto<InvoiceDto>` *(only `DRAFT` invoices; `409 Conflict` for `ISSUED`/`PARTIALLY_PAID`/`PAID`/`VOID`)*<br>`400` / `404` / `409` / `401`: failure |
 | 63 | **Invoicing** | `DELETE` | `/api/invoices/{id}` | `X-Tenant-Id` *(required)* | Route: `id` (`Guid`) | — | `200 OK`: `ApiResponseDto<object>` *(only `DRAFT` with zero ledger/stock effects; `409 Conflict` otherwise)*<br>`404` / `409` / `401`: failure |
 | 64 | **Invoicing** | `POST` | `/api/invoices/{id}/payments` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `RecordInvoicePaymentDto`: `Amount` (`> 0`), `Notes?`, `IdempotencyKey?` | `200 OK`: `ApiResponseDto<InvoiceLifecycleResultDto>` (updates `AmountPaid`/`InvoiceStatus`, posts ledger + `LedgerAllocation`)<br>`400` / `404` / `409` / `401`: failure |
-| 65 | **Invoicing** | `POST` | `/api/invoices/{id}/return` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `RecordInvoiceReturnDto`: `Notes?`, `IdempotencyKey?`, `Items[]` (`InvoiceItemId`, `Quantity`) | `200 OK`: `ApiResponseDto<InvoiceReturnResultDto>` (`Invoice`, `ReturnTotal`, `AccountCurrentBalance`, `ReturnLedgerEntry`)<br>`400` / `404` / `409` / `401`: failure |
+| 65 | **Invoicing** | `POST` | `/api/invoices/{id}/return` | `Bearer <jwt>`, `perm:invoices.return` | Route: `id` (`Guid`) | `RecordInvoiceReturnDto`: `Notes?`, `IdempotencyKey?`, `AutoAllocateToInvoice`, `Items[]` (`InvoiceItemId`, `Quantity`) | `200 OK`: `ApiResponseDto<InvoiceReturnResultDto>` (`Invoice`, `ReturnTotal`, `AccountCurrentBalance`, `ReturnLedgerEntry`)<br>`400` / `404` / `409` / `401` / `403`: failure |
 | 66 | **Invoicing** | `POST` | `/api/invoices/{id}/void` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | Route: `id` (`Guid`) | `VoidInvoiceDto?`: `Reason?`, `IdempotencyKey?` | `200 OK`: `ApiResponseDto<InvoiceLifecycleResultDto>` (reverses ledger via `reverses_entry_id`, restores/deducts stock, -> `VOID`)<br>`400` / `404` / `409` / `401`: failure |
 | | | | | | | | |
 | 67 | **AI Chat** | `POST` | `/api/aichat/message` | `X-Tenant-Id` *(required)*, `Content-Type: application/json` | — | `string` (JSON string message body) | `200 OK`: `ApiResponseDto<NormalizedIntentDto>` (`IntentType`, `ConfidenceScore`, `CustomerIdentifier`, `Items[]`, `Parameters`, `RawText`)<br>`400` / `401`: failure *(currently stubbed)* |
@@ -463,43 +479,22 @@ flowchart LR
 
 ## 9. Configuration & Environment Variables
 
-Configure application settings in `appsettings.json` or `appsettings.Development.json`:
+Configure local settings in `appsettings.Development.json` and production secrets via environment variables (see `appsettings.Production.example.json` for a safe template—never commit real credentials).
 
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Default": "Information",
-      "Microsoft.AspNetCore": "Warning",
-      "Microsoft.EntityFrameworkCore.Database.Command": "Information"
-    }
-  },
-  "AllowedHosts": "*",
-  "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=ledgerai_db;Username=postgres;Password=YourPassword;Include Error Detail=true;"
-  },
-  "JwtSettings": {
-    "Secret": "YourSuperSecretKeyWithAtLeast32BytesLengthPlaceholder!",
-    "Issuer": "LedgerAI.Api",
-    "Audience": "LedgerAI.Clients",
-    "ExpiryMinutes": 120
-  },
-  "GroqSettings": {
-    "ApiKey": "gsk_YourGroqApiKeyPlaceholder",
-    "BaseUrl": "https://api.groq.com/openai/v1",
-    "PrimaryModel": "llama-3.3-70b-versatile",
-    "FallbackModel": "mixtral-8x7b-32768",
-    "TimeoutSeconds": 30
-  },
-  "WhatsAppSettings": {
-    "ApiVersion": "v20.0",
-    "PhoneNumberId": "YOUR_PHONE_NUMBER_ID",
-    "AccessToken": "YOUR_WHATSAPP_PERMANENT_ACCESS_TOKEN",
-    "WebhookVerifyToken": "YOUR_CUSTOM_VERIFY_TOKEN",
-    "AppSecret": "YOUR_APP_SECRET"
-  }
-}
-```
+| Environment Variable | Required in Prod | Description |
+| :--- | :---: | :--- |
+| `ConnectionStrings__DefaultConnection` | Yes | PostgreSQL 16+ / Supabase connection string (`SSL Mode=Require`) |
+| `JwtSettings__Secret` | Yes | JWT signing key (minimum 32 characters; enforced on startup outside Development) |
+| `JwtSettings__Issuer` | Recommended | Token issuer (`LedgerAI.Api`) |
+| `JwtSettings__Audience` | Recommended | Token audience (`LedgerAI.Clients`) |
+| `JwtSettings__ExpiryMinutes` | Optional | Access token lifetime in minutes (default `120`) |
+| `CorsSettings__AllowedOrigins__0` | Yes | Frontend origin URL (e.g. `https://ledgerai-ims.vercel.app`) |
+| `SeedData__Enabled` | Optional | Set `false` in production unless explicitly seeding |
+| `GroqSettings__ApiKey` | Optional | Groq LLM API key for `/api/aichat/message` intent extraction |
+| `WhatsAppSettings__PhoneNumberId` | Optional | Meta WhatsApp Business phone number ID |
+| `WhatsAppSettings__AccessToken` | Optional | Meta WhatsApp permanent access token |
+| `WhatsAppSettings__WebhookVerifyToken` | Optional | Webhook verification token |
+| `WhatsAppSettings__AppSecret` | Optional | Meta HMAC-SHA256 webhook signature secret |
 
 Serilog writes structured console and rolling file logs (`logs/ledgerai-.log`). Request logging includes `TenantId` and `CorrelationId`; secrets, API keys, raw tokens, passwords, and connection-string credentials must not be written to logs.
 
@@ -573,6 +568,15 @@ open http://localhost:5284/scalar/v1
 ```
 
 When sending requests from Scalar, include `X-Tenant-Id: 11111111-1111-4111-8111-111111111111` in the request headers (and optionally an `X-Correlation-ID`). The same tenant header is included in the repository's `LedgerAI.Api.http` requests.
+
+### Phase 2 Deployment Notes (Render + Supabase)
+* **Additive SQL Migration:** Run `Docs/Schemas/add-tenant-permissions.sql` against Supabase/PostgreSQL to create `tenant_permissions` with `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+* **Required Render Environment Variables:**
+  * `JwtSettings__Secret` *(required, ≥ 32 random characters; API fails loudly at startup in non-Development if missing)*
+  * `JwtSettings__Issuer` *(optional, defaults to `LedgerAI.Api`)*
+  * `JwtSettings__Audience` *(optional, defaults to `LedgerAI.Clients`)*
+  * `JwtSettings__ExpiryMinutes` *(optional, defaults to `120`)*
+* **CORS Origins:** Configured via `CorsSettings:AllowedOrigins` (`http://localhost:5173`, `http://localhost:4173`, `https://ledgerai-ims.vercel.app`) with `UseForwardedHeaders()` enabled for Render's proxy.
 
 ### External Keep-Alive & Uptime Jobs (Render + Supabase Free Tier)
 Two lightweight external jobs keep the production Render container and Supabase PostgreSQL instance warm without any GitHub Actions workflow or extra backend code:

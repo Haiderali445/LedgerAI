@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using LedgerAI.Api.Core.Security;
 using LedgerAI.Api.Data.Dtos.Catalog;
 using LedgerAI.Api.Data.Dtos.Common;
 using LedgerAI.Api.Modules.Catalog;
@@ -6,6 +8,7 @@ using LedgerAI.Api.Modules.Catalog;
 namespace LedgerAI.Api.Controllers;
 
 [ApiController]
+[Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.CatalogManage)]
 [Route("api/[controller]")]
 public class CatalogController : ControllerBase
 {
@@ -18,6 +21,7 @@ public class CatalogController : ControllerBase
         _logger = logger;
     }
 
+    [AllowAnonymous]
     [HttpGet("products")]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<ProductDto>>>> GetProducts(CancellationToken cancellationToken)
     {
@@ -33,6 +37,7 @@ public class CatalogController : ControllerBase
         return Ok(ApiResponseDto<IReadOnlyList<ProductDto>>.Ok(mapped));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.CatalogView)]
     [HttpGet("products/{id:guid}")]
     public async Task<ActionResult<ApiResponseDto<ProductDto>>> GetProductById(Guid id, CancellationToken cancellationToken)
     {
@@ -113,6 +118,7 @@ public class CatalogController : ControllerBase
         return Ok(ApiResponseDto<ProductDto>.Ok(MapToDto(result.Value), "Product soft-deleted."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.CatalogView)]
     [HttpGet("categories")]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<CategoryDto>>>> GetCategories(CancellationToken cancellationToken)
     {
@@ -184,6 +190,7 @@ public class CatalogController : ControllerBase
         return Ok(ApiResponseDto<CategoryDto>.Ok(MapToDto(result.Value), "Category deactivated."));
     }
 
+    [Authorize(Policy = AppPermissions.PolicyPrefix + AppPermissions.CatalogView)]
     [HttpGet("uom")]
     public async Task<ActionResult<ApiResponseDto<IReadOnlyList<UnitOfMeasureDto>>>> GetUnitsOfMeasure(CancellationToken cancellationToken)
     {
@@ -280,10 +287,15 @@ public class CatalogController : ControllerBase
         CategoryName = product.Category?.Name,
         BaseUnitId = product.BaseUnitId,
         BaseUnitCode = product.BaseUnit?.UnitCode,
+        SecondaryUnitId = product.SecondaryUnitId,
+        PackSize = product.PackSize,
+        Barcode = product.Barcode,
         DefaultSalesPrice = product.DefaultSalesPrice,
         DefaultPurchasePrice = product.DefaultPurchasePrice,
         MinimumStock = product.MinimumStock,
-        IsActive = product.IsActive
+        IsService = product.IsService,
+        IsActive = product.IsActive,
+        AttributesJson = product.AttributesJson
     };
 
     private static CategoryDto MapToDto(Category category) => new()
@@ -299,6 +311,8 @@ public class CatalogController : ControllerBase
         Id = unit.Id,
         UnitCode = unit.UnitCode,
         Name = unit.Name,
-        AllowFractional = unit.AllowFractional
+        AllowFractional = unit.AllowFractional,
+        AliasesJson = unit.AliasesJson,
+        IsActive = unit.IsActive
     };
 }

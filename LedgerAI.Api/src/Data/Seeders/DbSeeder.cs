@@ -31,7 +31,7 @@ public static class DbSeeder
             cancellationToken);
 
         var tenant = await context.Tenants.SingleOrDefaultAsync(
-            item => item.Id == MasterTenantId || item.TenantCode == "MASTER-PKR",
+            item => item.Id == MasterTenantId || item.IsPlatformTenant,
             cancellationToken);
 
         if (tenant is null)
@@ -39,14 +39,19 @@ public static class DbSeeder
             tenant = new Tenant
             {
                 Id = MasterTenantId,
-                TenantCode = "MASTER-PKR",
+                TenantCode = Tenant.PlatformTenantCode,
                 BusinessName = "LedgerAI Master Wholesale",
                 DomainSlug = "master-pkr",
                 CurrencyCode = "PKR",
                 IsActive = true,
+                IsPlatformTenant = true,
                 CreatedAt = SeedTimestamp
             };
             context.Tenants.Add(tenant);
+        }
+        else
+        {
+            tenant.IsPlatformTenant = true;
         }
 
         var owner = await EnsureUserAsync(

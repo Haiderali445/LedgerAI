@@ -707,3 +707,266 @@ DELETE {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-0000000
 Accept: application/json
 X-Tenant-Id: {{MasterTenantId}}
 X-Correlation-ID: {{$guid}}
+
+###
+# Phase 1 Quick Wins & Hardening Verification (Master Tenant: MASTER-PKR)
+
+# 1. CORS Preflight Check for https://ledgerai-ims.vercel.app
+OPTIONS {{LedgerAI.Api_HostAddress}}/api/accounts
+Origin: https://ledgerai-ims.vercel.app
+Access-Control-Request-Method: GET
+Access-Control-Request-Headers: X-Tenant-Id, Content-Type
+
+###
+
+# 2. Lightweight Query Filters (Accounts, Orders, Inventory Movements)
+GET {{LedgerAI.Api_HostAddress}}/api/accounts?accountType=Customer&isActive=true
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/orders?status=PendingApproval
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/inventory/movements?movementType=SalesReturn
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+###
+
+# 3. Sales Return with AutoAllocateToInvoice = true (allocates return CREDIT to invoice DEBIT + updates AmountPaid)
+POST {{LedgerAI.Api_HostAddress}}/api/invoices/00000000-0000-0000-0000-000000000000/return
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+X-Correlation-ID: {{$guid}}
+
+{
+  "notes": "Sales return auto-allocated to unpaid invoice",
+  "idempotencyKey": "inv-ret-auto-{{$guid}}",
+  "autoAllocateToInvoice": true,
+  "items": [
+    {
+      "invoiceItemId": "00000000-0000-0000-0000-000000000000",
+      "quantity": 1.0000
+    }
+  ]
+}
+
+###
+# Phase 2: JWT Authentication, Company Management & Granular Permissions (Master Tenant: MASTER-PKR)
+
+# 0. Register a brand-new company/tenant + initial Owner user (requires platform provisioning key)
+POST {{LedgerAI.Api_HostAddress}}/api/company/register
+Content-Type: application/json
+Accept: application/json
+X-Provisioning-Key: {{TenantProvisioningKey}}
+
+{
+  "tenantCode": "DEMO-PKR",
+  "businessName": "Demo Wholesale Traders",
+  "domainSlug": "demo-pkr",
+  "ntnNo": "1234567-8",
+  "strnNo": "03-01-1234-567-89",
+  "currencyCode": "PKR",
+  "ownerUserCode": "OWNER-001",
+  "ownerFullName": "Demo Owner",
+  "ownerEmail": "owner@demo-pkr.local",
+  "ownerPassword": "StrongPassword@2026!"
+}
+
+###
+
+# 1. Login as Master Owner (seeded password: LedgerAI@2026!)
+POST {{LedgerAI.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "identifier": "owner@ledgerai.local",
+  "password": "LedgerAI@2026!"
+}
+
+###
+
+# 2. Invalid credentials check (expects 401 Unauthorized)
+POST {{LedgerAI.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+Accept: application/json
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "identifier": "owner@ledgerai.local",
+  "password": "WrongPassword!"
+}
+
+###
+
+# 3. Get current authenticated user & effective permissions
+@AuthToken = PASTE_JWT_FROM_LOGIN_HERE
+GET {{LedgerAI.Api_HostAddress}}/api/auth/me
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+# 4. Cross-tenant X-Tenant-Id mismatch check (expects 403 Forbidden)
+GET {{LedgerAI.Api_HostAddress}}/api/company
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: 99999999-9999-4999-8999-999999999999
+
+###
+
+# 5. Get & Update Company Profile
+GET {{LedgerAI.Api_HostAddress}}/api/company
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/company
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "businessName": "LedgerAI Master Wholesale",
+  "domainSlug": "master-pkr",
+  "ntnNo": "1234567-8",
+  "strnNo": "03-01-1234-567-89",
+  "currencyCode": "PKR"
+}
+
+###
+
+# 6. View Role Permission Matrix & Update Role/User Permissions
+GET {{LedgerAI.Api_HostAddress}}/api/company/permissions
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/company/permissions/roles/Operator
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "permissions": [
+    { "permissionKey": "orders.approve", "isGranted": false },
+    { "permissionKey": "reports.view", "isGranted": true }
+  ]
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/users/1a804678-0fcc-faec-7d0c-c395d49209be/permissions
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/users/1a804678-0fcc-faec-7d0c-c395d49209be/permissions
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "permissions": [
+    { "permissionKey": "inventory.adjust", "isGranted": true }
+  ]
+}
+
+###
+# Platform company administration (replace variables with IDs from the platform company list)
+
+@CompanyId = {{CompanyId}}
+@CompanyUserId = {{CompanyUserId}}
+
+GET {{LedgerAI.Api_HostAddress}}/api/company/platform/companies
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+PUT {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "businessName": "Example Workspace",
+  "domainSlug": "example-workspace",
+  "whatsAppPhoneNumberId": null,
+  "ntnNo": null,
+  "strnNo": null,
+  "currencyCode": "PKR"
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "userCode": "{{NewUserCode}}",
+  "fullName": "Example Staff Member",
+  "email": "{{NewUserEmail}}",
+  "role": "Operator",
+  "password": "{{InitialPassword}}",
+  "isActive": true
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users/{{CompanyUserId}}
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+###
+
+POST {{LedgerAI.Api_HostAddress}}/api/company/platform/companies/{{CompanyId}}/users/{{CompanyUserId}}/reset-password
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
+
+{
+  "newPassword": "{{NewPassword}}"
+}
+
+###
+
+GET {{LedgerAI.Api_HostAddress}}/api/audit?limit=100
+Accept: application/json
+Authorization: Bearer {{AuthToken}}
+X-Tenant-Id: {{MasterTenantId}}
